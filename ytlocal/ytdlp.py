@@ -4,9 +4,11 @@ Kept at arm's length on purpose: yt-dlp updates often, and shelling out means
 `pip install -U yt-dlp` fixes extractor breakage without touching this code.
 """
 import functools
+import http.client
 import json
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -43,7 +45,10 @@ def _js_runtime() -> list:
 def base_cmd(cfg: dict) -> list:
     extra = cfg.get("ytdlp_args", [])
     js = [] if "--js-runtimes" in extra else _js_runtime()
-    return [cfg["ytdlp"], "--ignore-config", "--no-warnings", *js, *extra]
+    # IPv4 unless told otherwise: an IPv6 address that leads nowhere costs
+    # yt-dlp ~20 s per try before it falls back (same as the Go runner).
+    ip = [] if {"-4", "-6", "--force-ipv4", "--force-ipv6"} & set(extra) else ["--force-ipv4"]
+    return [cfg["ytdlp"], "--ignore-config", "--no-warnings", *js, *ip, *extra]
 
 
 def check(cfg: dict) -> str:
@@ -186,6 +191,24 @@ def _flat(cfg, url, timeout=None, end=None):
     return entries, proc.stderr or ""
 
 
+class _V4HTTPS(http.client.HTTPSConnection):
+    """HTTPS over IPv4 only: urllib tries each IPv6 address for the whole
+    timeout first, and on a network whose IPv6 leads nowhere that is minutes."""
+
+    def connect(self):
+        addr = socket.getaddrinfo(self.host, self.port, socket.AF_INET, socket.SOCK_STREAM)[0][4]
+        sock = socket.create_connection(addr, self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+class _V4Handler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_V4HTTPS, req, context=self._context)
+
+
+_v4 = urllib.request.build_opener(_V4Handler())
+
+
 def _show_lists(url, timeout=None):
     """Playlists a channel's tab files as "shows": [{id, title}].
 
@@ -197,7 +220,7 @@ def _show_lists(url, timeout=None):
     req = urllib.request.Request(url, headers={"User-Agent": UA,
                                                "Accept-Language": "en"})
     try:
-        with urllib.request.urlopen(req, timeout=min(timeout or 30, 30)) as resp:
+        with _v4.open(req, timeout=min(timeout or 30, 30)) as resp:
             html = resp.read().decode("utf-8", "replace")
         m = re.search(r"var ytInitialData = (\{.*?\});</script>", html)
         data = json.loads(m.group(1)) if m else {}

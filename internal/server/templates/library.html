@@ -12,6 +12,9 @@
 <div class="hrow top">
   <div class="brand">Flamingo<span>·</span></div>
   <input type="search" id="q" placeholder="Search titles and descriptions…" autocomplete="off">
+  <!-- Adding what to watch is the main thing you do here: up top, filled. -->
+  <button class="addsrc" id="newsrc" type="button"
+          title="Track a channel or playlist">＋ Add source</button>
   <!-- Always one click back to what you are working through. -->
   <button class="cont" id="cont" type="button" hidden>
     <span class="cplay" aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13">
@@ -38,8 +41,6 @@
     <button class="chip" id="f-hidden" aria-pressed="false"
             title="Show what is hidden — private or deleted entries, and anything you hid">Hidden</button>
   </div>
-  <button class="chip" id="newsrc"
-          title="Track a channel or playlist">＋ source</button>
   <button class="chip" id="newcoll" title="New collection">＋ collection</button>
   <button class="chip" id="dlcfg" title="Where this computer keeps its downloads">⬇ folders</button>
   <div class="stats" id="stats"></div>
@@ -153,6 +154,7 @@
     Your Toggl account is not connected yet, so nothing here can start a
     timer. Add your API token in <button class="link" id="tgtoacct">your account</button>
     (your name, top right).</div>
+  <datalist id="tgprojects"></datalist>
   <div class="tgrows" id="tgrows"></div>
   <div class="bar2">
     <span class="count grow" id="tgnote"></span>
@@ -188,17 +190,24 @@
 </div></div>
 
 <div id="srcmodal" class="sheet"><div class="box">
-  <h3 id="stitle">Track a channel or playlist</h3>
-  <div class="who hint" id="shint">An @handle, a channel URL, a playlist URL
-    or <code>PL…</code> id, or one video's link — unlisted ones too.</div>
+  <h3 id="stitle">Add a source</h3>
+  <div class="who hint" id="shint">A creator's @handle or channel link, a
+    playlist link or <code>PL…</code> id, or one video's link (unlisted too).</div>
   <div id="sask">
     <div class="mk" style="margin-top:0">
-      <input id="snew" placeholder="@3blue1brown" autocomplete="off"
-             spellcheck="false">
-      <button class="act primary" id="sadd">Add</button></div>
-    <div class="bar2">
-      <span class="count grow">…or see a creator's courses, live and playlists:</span>
-      <button class="link" id="sbrowse">Browse →</button></div>
+      <input id="snew" placeholder="@3blue1brown, or a channel or playlist link"
+             autocomplete="off" spellcheck="false"></div>
+    <!-- Two ways in, browsing first: most of the time it is a creator's
+         playlists you want, not every upload they ever made. A playlist or
+         video link needs no choosing, so the cards follow what you paste. -->
+    <div class="schoices">
+      <button class="schoice primary" id="sbrowse" type="button">
+        <b>Browse their playlists →</b>
+        <span>Courses, live and playlists: pick the ones you want</span></button>
+      <button class="schoice" id="sadd" type="button">
+        <b>Track the whole channel</b>
+        <span>Every upload, now and later</span></button>
+    </div>
   </div>
   <div id="spick" hidden>
     <div class="bar2" style="margin-top:0">
@@ -235,6 +244,8 @@
         <span id="mdur">0:00</span></div>
     </div>
     <div class="mend">
+      <div class="mvol"><button id="mmute" title="Mute"></button>
+        <input id="mvol" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume"></div>
       <button id="mspeed" title="Speed">1×</button>
       <button id="mfull" title="Open the full player">⤢</button>
       <button id="mclose" title="Stop and close">&times;</button>

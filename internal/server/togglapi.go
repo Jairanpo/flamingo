@@ -15,6 +15,7 @@ func (s *Server) routesToggl(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/toggl/status", s.requireUser(s.apiTogglStatus))
 	mux.HandleFunc("POST /api/toggl/start", s.requireUser(s.apiTogglStart))
 	mux.HandleFunc("POST /api/toggl/stop", s.requireUser(s.apiTogglStop))
+	mux.HandleFunc("GET /api/toggl/projects", s.requireUser(s.apiTogglProjects))
 	mux.HandleFunc("GET /api/toggl/account", s.requireUser(s.apiTogglAccount))
 	mux.HandleFunc("PUT /api/toggl/account", s.requireUser(s.apiTogglConnect))
 	mux.HandleFunc("DELETE /api/toggl/account", s.requireUser(s.apiTogglDisconnect))
@@ -138,6 +139,32 @@ func (s *Server) apiTogglStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"configured": true, "running": toggl.AsJSON(cur)})
+}
+
+// apiTogglProjects lists the person's Toggl projects, for the Project box.
+// Not connected is an empty list, not an error: the box still takes text.
+func (s *Server) apiTogglProjects(w http.ResponseWriter, r *http.Request) {
+	l, err := s.lib(r)
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	a, err := l.TogglAccount(r.Context(), s.box)
+	if errors.Is(err, library.ErrNoToggl) {
+		writeJSON(w, http.StatusOK, map[string]any{"projects": []string{}})
+		return
+	}
+	if err != nil {
+		s.log.Error("toggl account", "user", l.User, "err", err)
+		fail(w, http.StatusInternalServerError, "your Toggl token could not be read on the server")
+		return
+	}
+	names, err := s.toggl.Projects(r.Context(), a)
+	if err != nil {
+		s.togglFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"projects": names})
 }
 
 func (s *Server) apiTogglStart(w http.ResponseWriter, r *http.Request) {

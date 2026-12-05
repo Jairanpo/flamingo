@@ -49,6 +49,7 @@ var Sorts = []struct{ Key, Label string }{
 	{"title", "Title A–Z"},
 	{"longest", "Longest first"},
 	{"shortest", "Shortest first"},
+	{"shuffle", "Shuffle (new order each visit)"},
 }
 
 func ValidSort(s string) bool {

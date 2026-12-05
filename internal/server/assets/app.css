@@ -56,6 +56,11 @@ input[type=search], select {
   border-radius:7px; padding:7px 10px; font:inherit; font-size:14px; }
 input[type=search] { flex:1; min-width:180px; }
 .chips { display:flex; gap:6px; }
+/* The header's one filled button: adding a channel or playlist. */
+.addsrc { flex:0 0 auto; border:0; border-radius:999px; padding:8px 16px; font:inherit;
+  font-size:14px; font-weight:700; cursor:pointer; white-space:nowrap;
+  background:var(--accent); color:var(--on-accent); box-shadow:0 2px 0 #5d9e58; }
+.addsrc:hover { filter:brightness(1.06); }
 .chip { border:1px solid var(--edge); background:var(--panel); color:var(--dim);
         border-radius:999px; padding:5px 12px; font-size:13px; cursor:pointer; }
 .chip[aria-pressed=true] { background:var(--slate); border-color:var(--blush);
@@ -463,6 +468,21 @@ body.hasfold #jobs { bottom:62px; }
                      letter-spacing:.06em; padding:10px 2px 2px; }
 .sheet .picks .sec:first-child { padding-top:4px; }
 .sheet .bar2 { display:flex; gap:6px; align-items:center; margin-top:12px; }
+/* Add a source: two big cards rather than a button and a faint link. */
+.schoices { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
+.schoice { display:flex; flex-direction:column; gap:4px; text-align:left; cursor:pointer;
+  padding:12px 14px; border-radius:14px; border:2px solid var(--edge);
+  background:var(--well); color:var(--ink); font:inherit; }
+.schoice[hidden] { display:none; }
+#sbrowse[hidden] + #sadd { grid-column:1/-1; }
+.schoice b { font-size:14.5px; font-weight:700; }
+.schoice span { font-size:12.5px; color:var(--dim); line-height:1.35; }
+.schoice:hover { border-color:var(--accent); }
+.schoice.primary { background:var(--leaf); border-color:#5d9e58; color:#263a1f;
+  box-shadow:0 3px 0 #5d9e58; }
+.schoice.primary span { color:#36522c; }
+.schoice:disabled { opacity:.7; cursor:default; }
+@media (max-width:560px) { .schoices { grid-template-columns:1fr; } }
 .sheet .bar2 .grow { flex:1; }
 .sheet .link { border:0; background:none; color:var(--accent); font:inherit;
                font-size:12.5px; padding:2px 4px; cursor:pointer; }
@@ -738,6 +758,18 @@ button:not(:disabled):active, .chip:active { transform:scale(.92);
   font-weight:700; font-size:13px; }
 #mbar .mend button:hover { background:var(--well); }
 #mclose { font-size:20px !important; color:var(--dim) !important; }
+/* Volume: a speaker that mutes, and a short slider beside it. */
+#mbar .mvol { display:flex; align-items:center; gap:2px; margin-right:4px; }
+#mbar .mend #mmute { min-width:30px; padding:0 6px; font-size:16px; display:grid; place-items:center;
+  color:var(--dim); }
+#mbar .mend #mmute:hover { color:var(--ink); }
+#mvol { width:80px; height:6px; margin:0; appearance:none; -webkit-appearance:none;
+  border-radius:6px; cursor:pointer;
+  background:linear-gradient(to right, var(--mfill) var(--v,100%), var(--edge) var(--v,100%)); }
+#mvol::-webkit-slider-thumb { -webkit-appearance:none; width:12px; height:12px; border-radius:50%;
+  background:var(--paper-hi); border:2px solid #5d9e58; }
+#mvol::-moz-range-thumb { width:10px; height:10px; border-radius:50%;
+  background:var(--paper-hi); border:2px solid #5d9e58; }
 /* Room for the bar: the page's foot, the watched fold and the job stack
    all move up over it. */
 body.mini-on main { padding-bottom:110px; }
@@ -749,6 +781,7 @@ body.mini-on.hasfold #jobs { bottom:152px; }
   #player.mini #mbar { grid-template-columns:minmax(0,1fr) auto; height:auto; gap:8px 12px; }
   #player.mini #mbar .mmid { grid-column:1/-1; grid-row:2; }
   #mthumb { width:56px; height:42px; }
+  #mvol { display:none; }
   body.mini-on main { padding-bottom:150px; }
   body.mini-on .fold { bottom:132px; }
 }

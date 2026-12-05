@@ -20,8 +20,7 @@ auth:
 
 ytdlp:
   path: yt-dlp
-  # IPv4 only: the container has no working IPv6 route, and yt-dlp waits
-  # ~20 s on each IPv6 address before trying IPv4, which ran every listing
-  # and stream past its time limit.
-  extra_args: ["--force-ipv4"]
+  # yt-dlp runs IPv4-only by default (see ytdlp.Runner.base); add "-6"
+  # here for a network where IPv6 is the one that works.
+  extra_args: []
   stream_max_height: 1080   # the quality a stream starts at

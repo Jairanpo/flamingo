@@ -174,7 +174,12 @@ func (s *Server) apiState(w http.ResponseWriter, r *http.Request) {
 		Starred:   qs.Get("starred") == "1",
 		Unwatched: qs.Get("unwatched") == "1",
 		Hidden:    qs.Get("hidden") == "1",
+		Seed:      qs.Get("seed"),
 		Limit:     300,
+	}
+	if len(q.Seed) > 32 {
+		fail(w, http.StatusBadRequest, "bad seed")
+		return
 	}
 	switch qs.Get("have") {
 	case "1":
@@ -289,7 +294,7 @@ func (s *Server) apiState(w http.ResponseWriter, r *http.Request) {
 			s.failErr(w, err)
 			return
 		}
-		next, err := l.Videos(ctx, library.Query{Source: p.ID, Unwatched: true, Limit: 4, Sort: sort})
+		next, err := l.Videos(ctx, library.Query{Source: p.ID, Unwatched: true, Limit: 4, Sort: sort, Seed: q.Seed})
 		if err != nil {
 			s.failErr(w, err)
 			return

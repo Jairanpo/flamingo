@@ -88,6 +88,7 @@ type Query struct {
 	Hidden     bool
 	Shelved    bool // include videos only shelved sources carry (Everything only)
 	Sort       string
+	Seed       string // shuffle: the same seed gives the same order
 	Limit      int
 	Offset     int
 }
@@ -171,7 +172,9 @@ func (l *Lib) Videos(ctx context.Context, q Query) ([]*Video, error) {
 	if len(where) > 0 {
 		sql += " WHERE " + strings.Join(where, " AND ")
 	}
-	if e, ok := explicitOrder[q.Sort]; ok {
+	if q.Sort == "shuffle" {
+		sql += " ORDER BY md5(v.vid_id || " + arg(q.Seed) + "), v.vid_id COLLATE \"C\""
+	} else if e, ok := explicitOrder[q.Sort]; ok {
 		// An explicit sort overrides curated order; that is what it is for.
 		sql += " ORDER BY " + e + ", v.vid_id COLLATE \"C\""
 	} else if q.Source != "" || q.Collection != 0 {

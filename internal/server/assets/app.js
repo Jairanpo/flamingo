@@ -99,6 +99,10 @@ function params() {
 }
 
 let pickerKey = "", dashKey = "";
+// Shuffle's seed: a new one each time you open a view, kept while you are
+// on it, so background refreshes and paging do not reshuffle under you.
+const newSeed = () => Math.random().toString(36).slice(2, 10);
+let shuffleSeed = newSeed();
 // The sidebar sits right under the header, whose height changes as it wraps.
 new ResizeObserver(([e]) => document.documentElement.style
   .setProperty("--hh", `${e.target.offsetHeight}px`)).observe($("header"));
@@ -110,7 +114,7 @@ async function refresh(opts) {
   // flipping a chip only rewrites the current one.
   const step = opts && opts.push ? "pushState" : "replaceState";
   history[step](null, "", qs ? "?" + qs : location.pathname);
-  const d = await api("/api/state?" + qs);
+  const d = await api("/api/state?" + (qs ? qs + "&" : "") + "seed=" + shuffleSeed);
   state.videos = d.videos;
   state.ordered = d.ordered;
   state.sources = d.sources;
@@ -353,6 +357,7 @@ function pick(id) {
   state.collection = id.startsWith("c:") ? id.slice(2) : "";
   state.all        = id === "all";
   document.body.classList.remove("side-on");          // phone: get out of the way
+  shuffleSeed = newSeed();
   refresh({push: true});
 }
 
@@ -1629,6 +1634,38 @@ $("#mopen").onclick = $("#mfull").onclick = () => setMini(false);
 $("#pshrink").onclick = () => setMini(true);
 $("#mclose").onclick = close_;
 
+/* Volume, shared with the full player's own controls and remembered in
+   this browser. Muting keeps the level, so unmuting goes back to it. */
+const SPEAKER = w => `<svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true">
+  <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/>${w}</svg>`;
+const WAVES = ['', '<path d="M16 9.5a3.5 3.5 0 0 1 0 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>',
+  '<path d="M16 9.5a3.5 3.5 0 0 1 0 5M18.5 7a7 7 0 0 1 0 10" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>'];
+const MUTED = '<path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
+function paintVolume() {
+  const v = $("#pvideo"), off = v.muted || v.volume === 0;
+  $("#mmute").innerHTML = SPEAKER(off ? MUTED : WAVES[v.volume < .5 ? 1 : 2]);
+  $("#mmute").title = off ? "Unmute" : "Mute";
+  const shown = v.muted ? 0 : v.volume;
+  if (!$("#mvol").matches(":active")) $("#mvol").value = shown;
+  $("#mvol").style.setProperty("--v", `${100 * shown}%`);
+  try { localStorage.setItem("flamingo.volume", JSON.stringify({vol: v.volume, muted: v.muted})); }
+  catch (e) {}
+}
+try {
+  const s = JSON.parse(localStorage.getItem("flamingo.volume") || "null");
+  if (s) { $("#pvideo").volume = Math.min(1, Math.max(0, +s.vol || 0)); $("#pvideo").muted = !!s.muted; }
+} catch (e) {}
+$("#pvideo").addEventListener("volumechange", paintVolume);
+$("#mvol").oninput = e => {
+  const v = $("#pvideo"); v.volume = +e.target.value; v.muted = v.volume === 0;
+};
+$("#mmute").onclick = () => {
+  const v = $("#pvideo");
+  if (v.muted || v.volume === 0) { v.muted = false; if (v.volume === 0) v.volume = .5; }
+  else v.muted = true;
+};
+paintVolume();
+
 /* What the mini player was playing survives a reload: kept in this
    browser only (another computer has its own), with the second it was at.
    Closing the player forgets it. */
@@ -1928,6 +1965,24 @@ function openToggl() {
   // wonder why no button ever turns up.
   $("#tgoff").hidden = tgReady;
   $("#tgmodal").classList.add("on");
+  loadTogglProjects();
+}
+
+// The Project box suggests your Toggl projects. Fetched each time the sheet
+// opens (the server keeps them a few minutes), so a project you just made
+// in Toggl turns up without a reload. A failure only means no suggestions.
+async function loadTogglProjects() {
+  if (!tgReady) return;
+  try {
+    const r = await api("/api/toggl/projects");
+    const list = $("#tgprojects");
+    list.innerHTML = "";
+    for (const name of r.projects || []) {
+      const o = document.createElement("option");
+      o.value = name;
+      list.appendChild(o);
+    }
+  } catch (e) {}
 }
 
 /* ---- your account ----
@@ -2051,6 +2106,7 @@ function togglRow(c) {
       tgTimer = setTimeout(() => saveToggl(c, fields), 500);
     };
     inp.oninput = save;
+    if (key === "project") inp.setAttribute("list", "tgprojects");
     fields[key] = inp;
     if (key !== "name") { el.appendChild(inp); continue; }
 
@@ -2181,7 +2237,8 @@ function askMode() {
   $("#sask").hidden = false;
   $("#spick").hidden = true;
   $("#serr").hidden = true;
-  $("#stitle").textContent = "Track a channel or playlist";
+  $("#stitle").textContent = "Add a source";
+  paintSrcChoices();
   $("#shint").hidden = false;
 }
 function pickMode(creator, playlists) {
@@ -2274,11 +2331,11 @@ async function addSource() {
 async function browseSource() {
   const creator = $("#snew").value.trim();
   if (!creator) { srcError("paste a channel handle (@name) or a channel URL"); return; }
-  const btn = $("#sbrowse"), label = btn.textContent;
+  const btn = $("#sbrowse"), b = btn.querySelector("b"), label = b.textContent;
   // Listing a creator's tabs is a few seconds of yt-dlp, so say that plainly
   // rather than leaving a dead button.
   btn.disabled = true;
-  btn.textContent = "listing…";
+  b.textContent = "Listing their playlists…";
   $("#serr").hidden = true;
   try {
     const r = await post("/api/sources/browse", {creator});
@@ -2287,7 +2344,7 @@ async function browseSource() {
     srcError(e.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = label;
+    b.textContent = label;
   }
 }
 async function addPicked() {
@@ -2313,7 +2370,28 @@ $("#sall").onclick = () => setAll(true);
 $("#snone").onclick = () => setAll(false);
 $("#sback").onclick = askMode;
 $("#spickadd").onclick = addPicked;
-$("#snew").addEventListener("keydown", e => { if (e.key === "Enter") addSource(); });
+// What was pasted decides the choices: a playlist or a video is added as
+// it is; anything else is taken for a creator, to browse or track whole.
+function srcKind(ref) {
+  if (/[?&]list=|\/playlist\b|^(PL|OL|UU|FL|RD)[\w-]{10,}$/.test(ref)) return "playlist";
+  if (/watch\?|youtu\.be\/|\/shorts\/|\/live\/|^[\w-]{11}$/.test(ref)) return "video";
+  return "creator";
+}
+function paintSrcChoices() {
+  const kind = srcKind($("#snew").value.trim());
+  const add = $("#sadd");
+  $("#sbrowse").hidden = kind !== "creator";
+  add.classList.toggle("primary", kind !== "creator");
+  add.querySelector("b").textContent = kind === "playlist" ? "Add this playlist"
+    : kind === "video" ? "Add this video" : "Track the whole channel";
+  add.querySelector("span").textContent = kind === "playlist" ? "Every video in it, kept in sync"
+    : kind === "video" ? "Just this one, under its channel" : "Every upload, now and later";
+}
+$("#snew").addEventListener("input", paintSrcChoices);
+$("#snew").addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  if (srcKind($("#snew").value.trim()) === "creator") browseSource(); else addSource();
+});
 
 /* ---- jobs ---- */
 let jobTimer = null, lastJobs = [];
@@ -2418,6 +2496,7 @@ $("#q").addEventListener("input", e => {
 });
 $("#sort").addEventListener("change", async e => {
   // Persisted against the view you were looking at when you chose it.
+  if (e.target.value === "shuffle") shuffleSeed = newSeed();
   await post("/api/sort", {sort: e.target.value, source: state.source || null,
                            collection: state.collection || null});
   refresh();

@@ -27,7 +27,11 @@ func fakeToggl(t *testing.T, running *Entry) (*httptest.Server, *atomic.Int32, *
 			json.NewEncoder(w).Encode(running)
 		case r.Method == "GET" && r.URL.Path == "/workspaces/77/projects":
 			projectCalls.Add(1)
-			json.NewEncoder(w).Encode([]map[string]any{{"id": 5, "name": "Learning"}})
+			if r.URL.Query().Get("active") != "true" {
+				t.Errorf("projects asked without active=true: %s", r.URL.RawQuery)
+			}
+			json.NewEncoder(w).Encode([]map[string]any{{"id": 5, "name": "Learning", "active": true},
+				{"id": 6, "name": "Old client", "active": false}})
 		case r.Method == "POST" && r.URL.Path == "/workspaces/77/time_entries":
 			json.NewDecoder(r.Body).Decode(&started)
 			json.NewEncoder(w).Encode(map[string]any{"id": 9, "workspace_id": 77,
@@ -105,5 +109,23 @@ func TestExplicitWorkspace(t *testing.T) {
 	w, err := c.Workspace(context.Background(), Account{Token: "x", Workspace: 3})
 	if err != nil || w != 3 {
 		t.Fatalf("w = %d %v", w, err)
+	}
+}
+
+func TestProjects(t *testing.T) {
+	ts, projectCalls, _ := fakeToggl(t, nil)
+	c := &Client{API: ts.URL}
+	a := Account{Token: "tok"}
+	ctx := context.Background()
+	names, err := c.Projects(ctx, a)
+	if err != nil || len(names) != 1 || names[0] != "Learning" {
+		t.Fatalf("projects = %v %v", names, err)
+	}
+	// Starting a timer right after reuses the list rather than asking again.
+	if _, _, err := c.Start(ctx, a, "Alpha", "Learning", nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := projectCalls.Load(); n != 1 {
+		t.Fatalf("fetched projects %d times", n)
 	}
 }

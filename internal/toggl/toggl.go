@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,9 @@ const DefaultAPI = "https://api.track.toggl.com/api/v9"
 // projectTTL: projects change rarely, and a name is resolved to an id on
 // every start; a short memory saves a click a round trip.
 const projectTTL = 5 * time.Minute
+
+// projectPage is how many projects one request asks Toggl for.
+const projectPage = 200
 
 // Error is something the person needs to read, not a stack trace.
 type Error struct{ Msg string }
@@ -49,6 +53,7 @@ type Client struct {
 type tokenCache struct {
 	workspace  int64
 	projects   map[string]int64
+	names      []string // as Toggl writes them, sorted, once each
 	projectsAt time.Time
 }
 
@@ -163,32 +168,76 @@ func (c *Client) Workspace(ctx context.Context, a Account) (int64, error) {
 	return me.DefaultWorkspaceID, nil
 }
 
+// loadProjects returns the workspace's projects by lower-cased name, and
+// their names as written, fetched at most every projectTTL.
+func (c *Client) loadProjects(ctx context.Context, a Account, wid int64) (map[string]int64, []string, error) {
+	tc := c.tc(a.Token)
+	c.mu.Lock()
+	projects, names, at := tc.projects, tc.names, tc.projectsAt
+	c.mu.Unlock()
+	if projects != nil && time.Since(at) <= projectTTL {
+		return projects, names, nil
+	}
+	// Only active projects: archived ones are not offered, and a timer is
+	// never filed under one. Asked for in pages, so a long list is whole.
+	type row struct {
+		ID     int64  `json:"id"`
+		Name   string `json:"name"`
+		Active *bool  `json:"active"`
+	}
+	var rows []row
+	for page := 1; page <= 20; page++ {
+		var got []row
+		path := fmt.Sprintf("/workspaces/%d/projects?active=true&per_page=%d&page=%d", wid, projectPage, page)
+		if err := c.call(ctx, a, "GET", path, nil, &got); err != nil {
+			return nil, nil, err
+		}
+		rows = append(rows, got...)
+		if len(got) < projectPage {
+			break
+		}
+	}
+	projects, names = map[string]int64{}, nil
+	for _, r := range rows {
+		if r.Active != nil && !*r.Active {
+			continue
+		}
+		k := strings.ToLower(r.Name)
+		if _, seen := projects[k]; !seen {
+			names = append(names, r.Name)
+		}
+		projects[k] = r.ID
+	}
+	sort.Slice(names, func(i, j int) bool { return strings.ToLower(names[i]) < strings.ToLower(names[j]) })
+	c.mu.Lock()
+	tc.projects, tc.names, tc.projectsAt = projects, names, time.Now()
+	c.mu.Unlock()
+	return projects, names, nil
+}
+
 // projectID resolves a project name, ignoring case; unknown is 0, not fatal.
 func (c *Client) projectID(ctx context.Context, a Account, wid int64, name string) (int64, error) {
 	if name == "" {
 		return 0, nil
 	}
-	tc := c.tc(a.Token)
-	c.mu.Lock()
-	projects, at := tc.projects, tc.projectsAt
-	c.mu.Unlock()
-	if projects == nil || time.Since(at) > projectTTL {
-		var rows []struct {
-			ID   int64  `json:"id"`
-			Name string `json:"name"`
-		}
-		if err := c.call(ctx, a, "GET", fmt.Sprintf("/workspaces/%d/projects", wid), nil, &rows); err != nil {
-			return 0, err
-		}
-		projects = map[string]int64{}
-		for _, r := range rows {
-			projects[strings.ToLower(r.Name)] = r.ID
-		}
-		c.mu.Lock()
-		tc.projects, tc.projectsAt = projects, time.Now()
-		c.mu.Unlock()
+	projects, _, err := c.loadProjects(ctx, a, wid)
+	if err != nil {
+		return 0, err
 	}
 	return projects[strings.ToLower(name)], nil
+}
+
+// Projects names the account's projects, to offer when choosing one.
+func (c *Client) Projects(ctx context.Context, a Account) ([]string, error) {
+	wid, err := c.Workspace(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	_, names, err := c.loadProjects(ctx, a, wid)
+	if names == nil {
+		names = []string{}
+	}
+	return names, err
 }
 
 // Current is the running entry, or nil.

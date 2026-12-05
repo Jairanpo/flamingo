@@ -77,12 +77,19 @@ func (r Runner) path() string {
 
 func (r Runner) base() []string {
 	args := []string{"--ignore-config", "--no-warnings"}
-	has := false
+	hasJS, hasIP := false, false
 	for _, a := range r.ExtraArgs {
-		has = has || a == "--js-runtimes"
+		hasJS = hasJS || a == "--js-runtimes"
+		hasIP = hasIP || a == "-6" || a == "--force-ipv6" || a == "-4" || a == "--force-ipv4"
 	}
-	if !has {
+	if !hasJS {
 		args = append(args, jsRuntime()...)
+	}
+	// IPv4 unless told otherwise. Plenty of home networks hand out IPv6
+	// addresses that lead nowhere, and yt-dlp tries each one for ~20 s
+	// before IPv4: every listing then looks hung. extra_args: ["-6"] undoes it.
+	if !hasIP {
+		args = append(args, "--force-ipv4")
 	}
 	return append(args, r.ExtraArgs...)
 }
@@ -334,6 +341,9 @@ var sections = map[string]int{"course": 0, "live": 1, "playlist": 2}
 // the Playlists tab, and the Playlists page itself for "shows", which
 // yt-dlp skips.
 func (r Runner) Browse(ctx context.Context, ref string) (owner string, found []BrowseItem, err error) {
+	// The page waits on this: give up rather than hold the request open.
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
 	base := ChannelBase(ref)
 	type tab struct {
 		url string
