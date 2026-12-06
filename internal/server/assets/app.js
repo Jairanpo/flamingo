@@ -1,6 +1,6 @@
 const state = { q:"", source:"", collection:"", have:null, starred:false,
                 unwatched:false, hidden:false, videos:[], ordered:false, sources:[],
-                collections:[], sort:"default", toggl:{}, togglChannels:[],
+                collections:[], sort:"default",
                 all:false, pins:[], maxPins:5 };
 const $ = s => document.querySelector(s);
 // Downloads live on a computer, so they only show once the page finds this
@@ -26,7 +26,13 @@ async function api(path, opts) {
     location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search);
     throw new Error("sign in first");
   }
-  if (!r.ok) throw new Error((await r.json().catch(()=>({}))).error || r.statusText);
+  if (!r.ok) {
+    // The body rides along: some refusals say what to do next.
+    const b = await r.json().catch(() => ({}));
+    const e = new Error(b.error || r.statusText);
+    e.status = r.status; e.body = b;
+    throw e;
+  }
   return r.json();
 }
 const post = (p, body) => api(p, {method:"POST", headers:{"Content-Type":"application/json"},
@@ -120,8 +126,6 @@ async function refresh(opts) {
   state.sources = d.sources;
   state.collections = d.collections;
   state.sort = d.sort;
-  state.toggl = d.toggl || {};
-  state.togglChannels = d.toggl_channels || [];
   state.pins = d.pins || [];
   state.maxPins = d.max_pins || 5;
   buildPicker(d.sources, d.collections);
@@ -689,6 +693,7 @@ function paintViewbar() {
   // A playlist's Flamingo name can differ from YouTube's; hovering tells.
   $("#vbname").title = src && src.youtube && src.youtube !== src.name
     ? `On YouTube: ${src.youtube}` : "";
+  paintVbTask(src);
   const rn = $("#renamed");
   rn.hidden = !(src && src.renamed);
   if (rn.hidden) return;
@@ -1002,7 +1007,7 @@ function open_(v, from, listen = false, paused = false) {
   showChapters([], v.id);
   showMarks([], v.id);
   api(`/api/marks/${v.id}`).then(d => showMarks(d.marks, v.id)).catch(() => {});
-  togglMount(v, from);
+  clickupMount(v, from);
   // Audio plays in the bar at the foot of the page; video gets the stage.
   const audio = !!(v.have && v.audio) || listen;
   if (audio) vid.poster = `/thumb/${v.id}`; else vid.removeAttribute("poster");
@@ -1054,95 +1059,80 @@ function open_(v, from, listen = false, paused = false) {
     markIfFinished(vid);
   }, 5000);
 }
-// Tracking is per channel, not per video: one entry that says which creator
-// you spent the time on. The start itself is made by the server -- this only
-// ever calls localhost, which is what keeps the page sealed.
-let tgRunning = null, tgReady = false;
+// Time is tracked in ClickUp, on one task per source (the playlist or
+// channel a video was opened from), set up from that source's sheet. The
+// timer is started in ClickUp itself: here you get the way to the task.
+let cuReady = false;
 
-async function togglPoll() {
-  try {
-    const d = await api("/api/toggl/status");
-    tgReady = d.configured;
-    tgRunning = d.running && d.running.id ? d.running : null;
-  } catch (e) { tgReady = false; }
-  paintToggl_();
+async function cuPoll() {
+  try { cuReady = (await api("/api/clickup/account")).connected; }
+  catch (e) { cuReady = false; }
+  paintClickup();
+  paintViewbar();
 }
 
-function togglMount(v, from) {
-  togglUnmount();
-  if (!tgReady) return;
-  const chan = (v.channel || "").trim();
-  const m = state.toggl[chan] || {};
-  const sid = from || state.source;
-  const src = sid && state.sources.find(s => s.id === sid);
+function clickupMount(v, from) {
+  clickupUnmount();
   const el = document.createElement("div");
-  el.id = "ptoggl";
-  el.innerHTML = '<button id="tgbtn"></button><span id="tgwhat"></span>';
-  el.dataset.videoId = v.id;
-  el.dataset.source = sid || "";
-  // What this click would file, spelled out before you click it -- the same
-  // rules the server applies: a name you set wins, else the playlist being
-  // watched names the entry; the channel always rides along as a tag.
-  el.dataset.label = m.name || (src && src.kind !== "channel" && src.name) || chan;
-  el.dataset.project = m.project || "";
-  const seen = new Set();
-  // Spelled as the server sends them (library.TogglTag): lowercase, except
-  // Youtube and Youtube:<Channel>.
-  el.dataset.tags = [...(m.tags || "").split(","), "Youtube", chan && `Youtube:${chan}`]
-    .map(t => (t || "").trim())
-    .map(t => /^youtube$/i.test(t) ? "Youtube" : /^youtube:/i.test(t) ? "Youtube:" + t.slice(8) : t.toLowerCase())
-    .filter(t => t && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()))
-    .join(", ");
+  el.id = "pclickup";
+  el.hidden = true;
+  el.innerHTML = '<a id="cuopen" class="cubtn" target="_blank" rel="noopener"></a>' +
+                 '<button id="cubtn" class="cubtn"></button><span id="cuwhat"></span>';
+  el.dataset.source = from || state.source || "";
   $("#psub").after(el);
-  $("#tgbtn").onclick = togglClick;
-  paintToggl_();
-  togglPoll();
+  $("#cubtn").onclick = clickupClick;
+  // Which source and task this video's time goes to: the server decides.
+  const q = new URLSearchParams({video: v.id, source: el.dataset.source});
+  api(`/api/clickup/for?${q}`).then(d => {
+    if ($("#pclickup") !== el) return;
+    el.cu = d;
+    paintClickup();
+  }).catch(() => {});
+  paintClickup();
 }
 
-// The timer can be stopped or started in Toggl itself, so the button asks
-// again whenever you come back to this tab, and every few minutes while a
-// player is open. Toggl's free plan allows about 30 requests an hour.
-const TG_EVERY = 3 * 60 * 1000;
-setInterval(() => { if ($("#ptoggl") && !document.hidden) togglPoll(); }, TG_EVERY);
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && $("#ptoggl")) togglPoll();
-});
-
-function togglUnmount() {
-  const el = $("#ptoggl");
+function clickupUnmount() {
+  const el = $("#pclickup");
   if (el) el.remove();
 }
 
-function paintToggl_() {
-  const el = $("#ptoggl");
+function paintClickup() {
+  const el = $("#pclickup");
   if (!el) return;
-  el.hidden = !tgReady;
-  const btn = $("#tgbtn");
-  btn.textContent = tgRunning ? "■ Stop Toggl" : "▶ Start Toggl";
-  btn.classList.toggle("on", !!tgRunning);
-  $("#tgwhat").textContent = tgRunning
-    ? `tracking ${tgRunning.description || "—"}`
-    : [el.dataset.label, el.dataset.project, el.dataset.tags]
-        .filter(Boolean).join(" · ");
+  const cu = el.cu, task = cu && cu.task;
+  const open = $("#cuopen"), btn = $("#cubtn"), what = $("#cuwhat");
+  open.hidden = true;
+  btn.hidden = false;
+  // Not connected yet: the button is still here, so you know it exists,
+  // and it leads to where the token goes.
+  if (!cuReady) {
+    el.hidden = false;
+    btn.textContent = "⏱ Connect ClickUp";
+    what.textContent = "track the time you spend watching";
+    return;
+  }
+  // A video in none of your sources has nowhere to put its time.
+  el.hidden = !cu || !cu.source;
+  if (el.hidden) return;
+  if (task) {
+    open.hidden = false;
+    btn.hidden = true;
+    open.href = task.url;
+    open.textContent = "▶ Track in ClickUp ↗";
+    open.title = "Start the timer on this task in ClickUp";
+    what.textContent = `#${task.id} · ${task.name}`;
+  } else {
+    btn.textContent = "＋ Set up ClickUp task";
+    what.textContent = `none yet for “${cu.source.title}”`;
+  }
 }
 
-async function togglClick() {
-  const el = $("#ptoggl"), btn = $("#tgbtn");
-  btn.disabled = true;
-  try {
-    const r = tgRunning
-      ? await post("/api/toggl/stop", {id: tgRunning.id,
-                                       workspace: tgRunning.workspace_id})
-      : await post("/api/toggl/start", {video: el.dataset.videoId,
-                                        source: el.dataset.source});
-    tgRunning = r.running && r.running.id ? r.running : null;
-    if (r.project_missing)
-      alert(`Started, but Toggl has no project called "${r.project_missing}" — ` +
-            `the entry has no project. Create it in Toggl, or fix the name in ` +
-            `the toggl sheet.`);
-  } catch (e) { alert(e.message); }
-  btn.disabled = false;
-  paintToggl_();
+function clickupClick() {
+  const el = $("#pclickup"), cu = el.cu;
+  if (!cuReady) return openAccount();
+  if (cu && cu.source) openCuTask(cu.source.id, task => {
+    if ($("#pclickup") === el) { cu.task = task; paintClickup(); }
+  });
 }
 
 /* ---- streaming: watch without downloading ----
@@ -1178,10 +1168,28 @@ function streamStatus(msg) {
   $("#mstatus").textContent = say;
 }
 
+async function rangeOnce(url, lo, hi) {
+  // A piece is a few seconds of video; one that takes this long is stuck,
+  // not slow, and asking again is quicker than waiting.
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 30000);
+  try {
+    const r = await fetch(url, {headers: {Range: `bytes=${lo}-${hi}`}, signal: stop.signal});
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    return new Uint8Array(await r.arrayBuffer());
+  } catch (e) {
+    throw e.name === "AbortError" ? new Error("YouTube stopped answering") : e;
+  } finally { clearTimeout(timer); }
+}
+// One dropped piece should not end a film: try again a couple of times,
+// waiting a little longer each time.
 async function rangeBytes(url, lo, hi) {
-  const r = await fetch(url, {headers: {Range: `bytes=${lo}-${hi}`}});
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
-  return new Uint8Array(await r.arrayBuffer());
+  for (let i = 0; ; i++) {
+    try { return await rangeOnce(url, lo, hi); }
+    catch (e) {
+      if (i >= 2) throw e;
+      await new Promise(r => setTimeout(r, 1000 * 3 ** i));
+    }
+  }
 }
 
 // A YouTube DASH file is ftyp, moov, sidx, then the media itself. The first
@@ -1364,6 +1372,7 @@ async function playTracks(me, v, vid, meta, paused, heights) {
         t.held = null;
         if (!me.alive) return;
         if (!(await append(t, bytes, now))) { t.held = {seg, bytes}; break; }
+        if (me.stalled) { me.stalled = false; streamStatus("Streaming — nothing is saved to disk."); }
       }
       // Tell the player there is no more once both tracks hold their last piece.
       const done = me.tracks.every(x => buffered(x.sb, x.segs[x.segs.length - 1]));
@@ -1371,13 +1380,21 @@ async function playTracks(me, v, vid, meta, paused, heights) {
         ms.endOfStream();
     } catch (e) {
       // A media error is me.fail's to handle; this is everything else.
-      if (me.alive && !vid.error) streamStatus(`Stream stalled: ${e.message}`);
+      // Not the end: the heartbeat below tries again in a few seconds.
+      if (me.alive && !vid.error) {
+        me.stalled = true;
+        streamStatus(`Reconnecting — ${e.message}`);
+      }
     } finally { t.busy = false; }
   };
   // Kept as it goes, because a media error pauses the element on its own.
   me.kick = () => { me.paused = vid.paused; me.tracks.forEach(pump); };
   vid.addEventListener("timeupdate", me.kick);
   vid.addEventListener("seeking", me.kick);
+  vid.addEventListener("waiting", me.kick);
+  // A heartbeat as well: once the buffer runs dry the video stops sending
+  // timeupdate, so a fetch that failed then would never be tried again.
+  me.beat = setInterval(me.kick, 4000);
   // A decoder can trip on a stretch it played fine before, and after that
   // the element takes no more data. Start over from the same moment, a few
   // times at most, so one hiccup does not end the video.
@@ -1409,6 +1426,8 @@ function stopStream() {
   if (stream.kick) {
     vid.removeEventListener("timeupdate", stream.kick);
     vid.removeEventListener("seeking", stream.kick);
+    vid.removeEventListener("waiting", stream.kick);
+    clearInterval(stream.beat);
     vid.removeEventListener("error", stream.fail);
   }
   if (stream.objectUrl) URL.revokeObjectURL(stream.objectUrl);
@@ -1593,7 +1612,7 @@ function close_() {
   setMini(false);
   rememberPlaying(null);
   vid.removeAttribute("poster");
-  togglUnmount();
+  clickupUnmount();
   showChapters([], current?.id);
   current = null; refresh();
 }
@@ -1718,7 +1737,7 @@ document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   if ($("#acctmodal").classList.contains("on")) closeAccount();
   else if ($("#dlmodal").classList.contains("on")) closeDownloads();
-  else if ($("#tgmodal").classList.contains("on")) closeToggl();
+  else if ($("#cumodal").classList.contains("on")) closeCuTask();
   else if ($("#srcmodal").classList.contains("on")) closeSrc();
   else if ($("#modal").classList.contains("on")) closeModal();
   else if (playerFull()) close_();
@@ -1951,218 +1970,241 @@ $("#dlcfg").onclick = openDownloads;
 $("#dldone").onclick = closeDownloads;
 $("#dlmodal").onclick = e => { if (e.target.id === "dlmodal") closeDownloads(); };
 
-/* ---- toggl sheet ----
-   With a channel or playlist open it shows just that creator's row, so
-   setting up what you are watching needs no hunting. "All channels" lists
-   every creator, with a filter. */
-let tgTimer = null, tgAll = false;
-const tgOpenSource = () => state.source && state.sources.find(s => s.id === state.source);
-function openToggl() {
-  tgAll = !tgOpenSource();
-  $("#tgfilter").value = "";
-  paintToggl();
-  // Say so up front rather than letting them fill in seven rows and then
-  // wonder why no button ever turns up.
-  $("#tgoff").hidden = tgReady;
-  $("#tgmodal").classList.add("on");
-  loadTogglProjects();
-}
-
-// The Project box suggests your Toggl projects. Fetched each time the sheet
-// opens (the server keeps them a few minutes), so a project you just made
-// in Toggl turns up without a reload. A failure only means no suggestions.
-async function loadTogglProjects() {
-  if (!tgReady) return;
-  try {
-    const r = await api("/api/toggl/projects");
-    const list = $("#tgprojects");
-    list.innerHTML = "";
-    for (const name of r.projects || []) {
-      const o = document.createElement("option");
-      o.value = name;
-      list.appendChild(o);
-    }
-  } catch (e) {}
-}
-
 /* ---- your account ----
    Opened from your name in the header: who you are, and your own keys. */
 function openAccount() {
-  $("#tgtoken").value = ""; tgErr("");
+  $("#cutoken").value = ""; cuErr("");
+  $("#cuteam").hidden = true;
   $("#acctmodal").classList.add("on");
-  api("/api/toggl/account").then(paintTgAccount, e => tgErr(e.message));
-  $("#tgtoken").focus();
+  api("/api/clickup/account").then(paintCuAccount, e => cuErr(e.message));
+  $("#cutoken").focus();
 }
-function closeAccount() { $("#acctmodal").classList.remove("on"); }
+function closeAccount() { $("#acctmodal").classList.remove("on"); cuPoll(); }
 $("#mebtn").onclick = openAccount;
 $("#acctdone").onclick = closeAccount;
 $("#acctmodal").onclick = e => { if (e.target.id === "acctmodal") closeAccount(); };
-$("#tgtoacct").onclick = () => { closeToggl(); openAccount(); };
 
-/* The person's own Toggl key. It goes in, never comes back out: the page
-   only learns whether one is stored. */
-function paintTgAccount(a) {
-  $("#tgstate").textContent = a.connected ? "· connected" : "· not connected";
-  $("#tgstate").className = "tgstate" + (a.connected ? " on" : "");
-  $("#tgws").value = a.workspace ? a.workspace : "";
-  $("#tgtoken").placeholder = a.connected ? "New API token (replaces the stored one)" : "API token";
-  $("#tgsave").textContent = a.connected ? "Replace" : "Connect";
-  $("#tgclear").hidden = !a.connected;
-  $("#tgform").hidden = !a.can_store;
-  if (!a.can_store) tgErr("This server has no secret key, so it cannot keep Toggl tokens. Ask an admin.");
-  tgReady = a.connected;
-  $("#tgoff").hidden = tgReady;
+/* The person's own ClickUp token. It goes in, never comes back out: the
+   page only learns whether one is stored. */
+function paintCuAccount(a) {
+  $("#custate").textContent = a.connected ? "· connected" : "· not connected";
+  $("#custate").className = "custate" + (a.connected ? " on" : "");
+  $("#cutoken").placeholder = a.connected ? "New API token (replaces the stored one)" : "API token (pk_…)";
+  $("#cusave").textContent = a.connected ? "Replace" : "Connect";
+  $("#cuclear").hidden = !a.connected;
+  $("#cuform").hidden = !a.can_store;
+  if (!a.can_store) cuErr("This server has no secret key, so it cannot keep ClickUp tokens. Ask an admin.");
+  cuReady = a.connected;
 }
-function tgErr(msg) { $("#tgerr").textContent = msg; $("#tgerr").hidden = !msg; }
-async function tgSend(method, payload) {
-  tgErr("");
-  $("#tgsave").disabled = $("#tgclear").disabled = true;
+function cuErr(msg) { $("#cuerr").textContent = msg; $("#cuerr").hidden = !msg; }
+
+async function cuSend(method, payload) {
+  cuErr("");
+  $("#cusave").disabled = $("#cuclear").disabled = true;
   try {
-    const d = await api("/api/toggl/account", {method,
+    const d = await api("/api/clickup/account", {method,
       headers: {"Content-Type": "application/json"},
       body: payload ? JSON.stringify(payload) : undefined});
-    $("#tgtoken").value = "";
-    paintTgAccount(d);
-    togglPoll();
-  } catch (e) { tgErr(e.message); }
-  finally { $("#tgsave").disabled = $("#tgclear").disabled = false; }
+    $("#cutoken").value = "";
+    $("#cuteam").hidden = true;
+    paintCuAccount(d);
+    cuPoll();
+  } catch (e) {
+    // The token reaches several workspaces: say which one.
+    if (e.body && e.body.teams) {
+      const sel = $("#cuteam");
+      sel.replaceChildren(new Option("Pick a workspace…", ""),
+        ...e.body.teams.map(t => new Option(t.name, t.id)));
+      sel.hidden = false;
+      cuErr("That token reaches more than one workspace: pick one, then Connect.");
+    } else cuErr(e.message);
+  }
+  finally { $("#cusave").disabled = $("#cuclear").disabled = false; }
 }
-$("#tgform").onsubmit = e => {
+$("#cuform").onsubmit = e => {
   e.preventDefault();
-  const token = $("#tgtoken").value.trim();
-  if (!token) { tgErr("Paste your Toggl API token first."); return; }
-  const ws = $("#tgws").value.trim();
-  tgSend("PUT", ws ? {token, workspace: ws} : {token});
+  const token = $("#cutoken").value.trim();
+  if (!token) { cuErr("Paste your ClickUp API token first."); return; }
+  const team = $("#cuteam").hidden ? "" : $("#cuteam").value;
+  cuSend("PUT", team ? {token, team} : {token});
 };
-$("#tgclear").onclick = () => tgSend("DELETE");
-function closeToggl() {
-  $("#tgmodal").classList.remove("on");
-  refresh(); togglPoll();
-}
+$("#cuclear").onclick = () => cuSend("DELETE");
 
-function paintToggl() {
-  const box = $("#tgrows"), src = tgOpenSource();
-  box.innerHTML = "";
-  $("#tgfilter").hidden = !tgAll;
-  $("#tgswitch").hidden = !src;
-  if (src) $("#tgswitch").textContent = tgAll ? `Only ${src.tgchannel || src.name}`
-                                              : "All channels";
-  $("#tgscope").textContent = tgAll ? "· all channels" : `· ${src.tgchannel || src.name}`;
-  const rows = tgAll
-    ? state.togglChannels
-    : [state.togglChannels.find(c => c.channel === src.tgchannel)
-       || {channel: src.tgchannel || src.name, name: "", project: "", tags: ""}];
-  if (!rows.length) {
-    box.innerHTML = '<div class="sub">No channels yet — track a source first.</div>';
+/* ---- a source's ClickUp task ----
+   Each playlist (or channel) is set up on its own: what its task is
+   called, which list it goes in, and its tags. flamingo and youtube are
+   always on it. Once made, the sheet shows the task's id and keeps its
+   tags in step with ClickUp: they are read from there on opening, and
+   saving makes ClickUp's match. done(task) runs after a save. */
+let cuSheet = null;
+async function openCuTask(sourceId, done) {
+  if (!cuReady) return openAccount();
+  cuSheet = {source: sourceId, done, d: null};
+  $("#cutaskerr").hidden = true;
+  $("#cubody").hidden = true;
+  $("#culoading").hidden = false;
+  $("#cumodal").classList.add("on");
+  try {
+    const d = await api(`/api/clickup/setup?source=${encodeURIComponent(sourceId)}`);
+    if (!cuSheet || cuSheet.source !== sourceId) return;
+    cuSheet.d = d;
+    paintCuSheet(d);
+    if (!d.task) loadCuLists(d.list_id);
+  } catch (e) { cuSheetErr(e.message); }
+}
+function cuSheetErr(msg) {
+  $("#cutaskerr").textContent = msg;
+  $("#cutaskerr").hidden = !msg;
+}
+function paintCuSheet(d) {
+  const task = d.task;
+  $("#culoading").hidden = true;
+  $("#cubody").hidden = false;
+  $("#cusrc").textContent = `· ${d.source.title}`;
+  $("#cunewbits").hidden = !!task;
+  $("#cuhave").hidden = !task;
+  $("#cuauto").replaceChildren(...d.auto_tags.map(t => {
+    const c = document.createElement("span");
+    c.className = "cutag";
+    c.textContent = t;
+    c.title = "Every task from Flamingo has this tag";
+    return c;
+  }));
+  const auto = new Set(d.auto_tags);
+  if (task) {
+    $("#cuid").textContent = `#${task.id}`;
+    $("#culink").href = task.url;
+    $("#culink").textContent = task.name;
+    // Tags as ClickUp has them now; when it could not be asked, leave the
+    // field alone rather than offer to wipe what is there.
+    $("#cutags").value = task.tags ? task.tags.filter(t => !auto.has(t)).join(", ") : "";
+    $("#cutags").disabled = !task.tags;
+    $("#cusavebtn").textContent = "Save";
+    // The field already holding this link wins, then the one used last.
+    const fields = task.link_fields || [];
+    const has = fields.find(f => f.value === d.link) || fields.find(f => f.id === d.link_field);
+    paintCuFields(fields, has ? has.id : "");
+  } else {
+    $("#cuname").value = d.name;
+    $("#cutags").value = "";
+    $("#cutags").disabled = false;
+    $("#cusavebtn").textContent = "Create task";
+    paintCuFields(null);
+  }
+  $("#culinkto").textContent = d.link;
+  cuSheetErr(d.error || "");
+}
+// The URL custom fields the link can go in. null: still being asked.
+function paintCuFields(fields, chosen) {
+  const sel = $("#cufield");
+  if (!fields) {
+    sel.replaceChildren(new Option($("#culist").value ? "Loading fields…" : "Pick a list first", ""));
+    sel.disabled = true;
+    $("#cufieldnow").textContent = "";
     return;
   }
-  const q = tgAll ? $("#tgfilter").value.trim().toLowerCase() : "";
-  for (const c of rows)
-    if (!q || [c.channel, c.name].some(x => (x || "").toLowerCase().includes(q)))
-      box.appendChild(togglRow(c));
-  if (!box.children.length) box.innerHTML = '<div class="sub">Nothing matches.</div>';
+  sel.replaceChildren(new Option("Don't save the link in a field", ""),
+    ...fields.map(f => new Option(f.name, f.id, false, f.id === chosen)));
+  sel.disabled = false;
+  sel.cuFields = fields;
+  paintCuFieldNow();
+  if (!fields.length)
+    $("#cufieldnow").textContent = "This list has no link (URL) field; add one in ClickUp to use it.";
 }
-
-function togglRow(c) {
-  const el = document.createElement("div");
-  el.className = "tgrow";
-  const head = document.createElement("div");
-  head.className = "head";
-  const label = document.createElement("div");
-  label.className = "ch";
-  label.textContent = c.channel;
-  label.title = c.channel;
-  // Back to the default name.
-  const reset = document.createElement("button");
-  reset.className = "link";
-  reset.textContent = "Use default name";
-  head.append(label, reset);
-  el.appendChild(head);
-
-  // The name entries get when none is set, shown in the field itself so it
-  // reads as already done, not as something left to type. Watched from a
-  // playlist it is the playlist's title, so the open playlist shows that.
-  const src = !tgAll && tgOpenSource();
-  const fromList = src && src.kind === "playlist" && src.section !== "picks";
-  const auto = fromList ? src.name : c.channel;
-  const autoWhy = fromList ? "Default: this playlist's title"
-    : tgAll ? "Default: the channel's name, or the playlist's title when watched from a playlist"
-    : "Default: the channel's name";
-
-  const fields = {};
-  for (const [key, ph] of [["name", "Name in Toggl"], ["project", "Project"],
-                           ["tags", "Tags, comma separated"]]) {
-    const inp = document.createElement("input");
-    inp.value = c[key] || "";
-    inp.placeholder = ph;
-    inp.title = ph;
-    inp.autocomplete = "off";
-    inp.spellcheck = false;
-    // Saved as you type rather than behind a Save button: there is one row per
-    // channel and nothing here is destructive, so a trip to a button would be
-    // the only hard part of the job.
-    const save = () => {
-      clearTimeout(tgTimer);
-      tgTimer = setTimeout(() => saveToggl(c, fields), 500);
-    };
-    inp.oninput = save;
-    if (key === "project") inp.setAttribute("list", "tgprojects");
-    fields[key] = inp;
-    if (key !== "name") { el.appendChild(inp); continue; }
-
-    const wrap = document.createElement("span");
-    wrap.className = "tgname";
-    const tag = document.createElement("span");
-    tag.className = "tag";
-    tag.textContent = "default";
-    tag.title = autoWhy;
-    wrap.append(inp, tag);
-    el.appendChild(wrap);
-    const paint = isAuto => {
-      inp.classList.toggle("auto", isAuto);
-      tag.hidden = !isAuto;       // the tag says it is the default...
-      reset.hidden = isAuto;      // ...and the link offers it back once it isn't
-      inp.title = isAuto ? autoWhy : ph;
-    };
-    if (!inp.value.trim()) { inp.value = auto; paint(true); } else paint(false);
-    // Typing over the default makes it yours; clearing it, or typing the
-    // default back, returns to automatic.
-    inp.onfocus = () => { if (inp.classList.contains("auto")) inp.select(); };
-    inp.oninput = () => {
-      const v = inp.value.trim();
-      paint(!v || v === auto);
-      save();
-    };
-    inp.onblur = () => { if (!inp.value.trim()) inp.value = auto; };
-    reset.onclick = () => { inp.value = auto; paint(true); save(); };
-  }
-  return el;
+function paintCuFieldNow() {
+  const f = ($("#cufield").cuFields || []).find(x => x.id === $("#cufield").value);
+  const d = cuSheet && cuSheet.d;
+  $("#cufieldnow").textContent = !f || !d || !d.task ? ""
+    : !f.value ? "Empty in ClickUp now."
+    : f.value === d.link ? "Already holds this link."
+    : `Holds ${f.value} now; saving replaces it.`;
 }
-
-async function saveToggl(c, fields) {
-  const patch = {channel: c.channel,
-                 name: fields.name.classList.contains("auto") ? "" : fields.name.value.trim(),
-                 project: fields.project.value, tags: fields.tags.value};
+$("#cufield").onchange = paintCuFieldNow;
+// A new task's fields come from the list it will be made in.
+async function loadCuFields(chosen) {
+  const list = $("#culist").value;
+  paintCuFields(null);
+  if (!list) return;
   try {
-    const r = await post("/api/toggl", patch);
-    Object.assign(c, {name: patch.name, project: patch.project, tags: patch.tags});
-    state.togglChannels = r.channels;
-    state.toggl = Object.fromEntries(r.channels
-      .filter(x => x.name || x.project || x.tags)
-      .map(x => [x.channel, {name: x.name, project: x.project, tags: x.tags}]));
-    note("saved");
-  } catch (e) { note(e.message); }
+    const {fields} = await api(`/api/clickup/fields?list=${encodeURIComponent(list)}`);
+    if ($("#culist").value === list) paintCuFields(fields, chosen ?? cuSheet?.d?.link_field);
+  } catch (e) { cuSheetErr(e.message); }
 }
-function note(text) {
-  $("#tgnote").textContent = text;
-  setTimeout(() => { if ($("#tgnote").textContent === text) $("#tgnote").textContent = ""; },
-             1600);
+$("#culist").onchange = () => loadCuFields();
+// Where the task goes: every list in the workspace, by space and folder.
+async function loadCuLists(chosen) {
+  const sel = $("#culist");
+  sel.replaceChildren(new Option("Loading lists…", ""));
+  sel.disabled = true;
+  try {
+    const {lists} = await api("/api/clickup/lists");
+    sel.replaceChildren(new Option("Pick a list…", ""));
+    const groups = new Map();
+    for (const l of lists) {
+      if (!groups.has(l.path)) {
+        const g = document.createElement("optgroup");
+        g.label = l.path;
+        groups.set(l.path, g);
+        sel.append(g);
+      }
+      groups.get(l.path).append(new Option(l.name, l.id, false, l.id === chosen));
+    }
+  } catch (e) { cuSheetErr(e.message); }
+  sel.disabled = false;
+  loadCuFields();
 }
-$("#togglcfg").onclick = openToggl;
-$("#tgswitch").onclick = () => { tgAll = !tgAll; $("#tgfilter").value = ""; paintToggl(); };
-$("#tgfilter").oninput = () => paintToggl();
-$("#tgdone").onclick = closeToggl;
-$("#tgmodal").onclick = e => { if (e.target.id === "tgmodal") closeToggl(); };
+function closeCuTask() { $("#cumodal").classList.remove("on"); cuSheet = null; }
+$("#cucancel").onclick = closeCuTask;
+$("#cumodal").onclick = e => { if (e.target.id === "cumodal") closeCuTask(); };
+$("#cutaskform").onsubmit = async e => {
+  e.preventDefault();
+  if (!cuSheet || !cuSheet.d) return;
+  const {source, done, d} = cuSheet;
+  const tags = $("#cutags").value.split(",").map(t => t.trim()).filter(Boolean);
+  if (!d.task && !$("#culist").value) return cuSheetErr("Pick the list the task goes in.");
+  $("#cusavebtn").disabled = true;
+  cuSheetErr("");
+  try {
+    const link_field = $("#cufield").value;
+    const r = d.task
+      ? await api("/api/clickup/task", {method: "PUT", headers: {"Content-Type": "application/json"},
+                                        body: JSON.stringify({source, tags, link_field})})
+      : await post("/api/clickup/task", {source, tags, link_field, list: $("#culist").value,
+                                         name: $("#cuname").value.trim()});
+    const src = state.sources.find(s => s.id === source);
+    if (src) src.task = {id: r.task.id, name: r.task.name, url: r.task.url};
+    paintViewbar();
+    if (done) done(r.task);
+    // The task exists even if its tags failed: show it, with the error.
+    if (r.error) { cuSheet.d = {...d, ...r}; paintCuSheet(cuSheet.d); }
+    else closeCuTask();
+  } catch (err) { cuSheetErr(err.message); }
+  $("#cusavebtn").disabled = false;
+};
+
+// The open source's task, in its view bar: its id, or a way to set it up.
+function paintVbTask(src) {
+  const b = $("#cunew"), go = $("#cugo");
+  b.hidden = !src;
+  // With a task, the first thing on offer is going to it to start the
+  // timer; the sheet (tags, link field) sits beside it, quieter.
+  go.hidden = !(cuReady && src && src.task);
+  if (!src) return;
+  if (!go.hidden) {
+    go.href = src.task.url;
+    go.textContent = "▶ Track in ClickUp ↗";
+    go.title = `Open #${src.task.id} · ${src.task.name} in ClickUp to start its timer`;
+  }
+  b.textContent = !cuReady ? "⏱ Connect ClickUp"
+                : src.task ? `⚙ #${src.task.id}` : "＋ ClickUp task";
+  b.title = !cuReady ? "Connect ClickUp to track the time you spend watching"
+          : src.task ? `${src.task.name}: its tags and link field`
+          : "Set up the ClickUp task time on this source is tracked against";
+}
+$("#cunew").onclick = () => {
+  if (!cuReady) return openAccount();
+  if (state.source) openCuTask(state.source);
+};
 
 /* ---- collection modal ---- */
 let modalVideo = null;
@@ -2533,7 +2575,7 @@ function restoreFromUrl() {
     $(id).setAttribute("aria-pressed", String(on));
 }
 restoreFromUrl();
-togglPoll();
+cuPoll();
 // Back and forward move between views rather than out of the library.
 addEventListener("popstate", () => { restoreFromUrl(); refresh(); });
 

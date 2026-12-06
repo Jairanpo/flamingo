@@ -101,7 +101,7 @@ func (w *writer) all(p *plan, o Options) error {
 	}
 	w.rep.UserID = w.user
 	for _, t := range []string{"user_channels", "user_playlists", "user_picks", "user_videos",
-		"collections", "marks", "channel_topics", "topics", "toggl_channel_rules", "tags"} {
+		"collections", "marks", "channel_topics", "topics"} {
 		if err := w.exec("DELETE FROM "+t+" WHERE user_id = $1", w.user); err != nil {
 			return fmt.Errorf("clearing %s: %w", t, err)
 		}
@@ -304,10 +304,6 @@ func (w *writer) all(p *plan, o Options) error {
 	}
 	w.rep.Counts = append(w.rep.Counts, Count{"topics", len(topicNames)}, Count{"channel_topics", linked})
 
-	if err := w.rules(p); err != nil {
-		return err
-	}
-
 	// --- the device's downloads (replaced) -----------------------------------
 	if o.DeviceName == "" {
 		return nil
@@ -329,40 +325,4 @@ func (w *writer) all(p *plan, o Options) error {
 			d := p.downloads[i]
 			return []any{dev, d.VidID, d.Size, d.DownloadedAt, d.AudioOnly}
 		})
-}
-
-func (w *writer) rules(p *plan) error {
-	tagID := map[string]int32{}
-	chans := make([]string, 0, len(p.rules))
-	for id := range p.rules {
-		chans = append(chans, id)
-	}
-	sort.Strings(chans)
-	links := 0
-	for _, chanID := range chans {
-		r := p.rules[chanID]
-		if err := w.exec(`
-			INSERT INTO toggl_channel_rules (user_id, chan_id, tcru_entry_name, tcru_project, tcru_created_at)
-			VALUES ($1, $2, $3, $4, $5)`, w.user, chanID, r.Name, r.Project, r.CreatedAt); err != nil {
-			return fmt.Errorf("writing toggl_channel_rules: %w", err)
-		}
-		for _, tag := range r.Tags {
-			id, ok := tagID[key(tag)]
-			if !ok {
-				if err := w.tx.QueryRow(w.ctx, `INSERT INTO tags (user_id, tag_name) VALUES ($1, $2) RETURNING tag_id`,
-					w.user, tag).Scan(&id); err != nil {
-					return fmt.Errorf("writing tags: %w", err)
-				}
-				tagID[key(tag)] = id
-			}
-			if err := w.exec(`INSERT INTO toggl_channel_rule_tags (user_id, chan_id, tag_id) VALUES ($1, $2, $3)`,
-				w.user, chanID, id); err != nil {
-				return fmt.Errorf("writing toggl_channel_rule_tags: %w", err)
-			}
-			links++
-		}
-	}
-	w.rep.Counts = append(w.rep.Counts, Count{"toggl_channel_rules", len(chans)},
-		Count{"tags", len(tagID)}, Count{"toggl_channel_rule_tags", links})
-	return nil
 }

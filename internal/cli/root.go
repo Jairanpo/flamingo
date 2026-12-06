@@ -95,7 +95,7 @@ func serveCmd(load loader) *cobra.Command {
 				return err
 			}
 			if box == nil {
-				log.Warn("auth.secret_key_file is not set: the Toggl timer stays off")
+				log.Warn("auth.secret_key_file is not set: the ClickUp timer stays off")
 			}
 			return server.New(cfg, pool, mig, log).WithSecrets(box).Run(ctx)
 		},

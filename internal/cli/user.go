@@ -152,7 +152,7 @@ func userCmd(load loader) *cobra.Command {
 				return err
 			}
 			if !yes {
-				return errors.New("this deletes their tracked channels, progress, pins and Toggl settings; add --yes to go ahead")
+				return errors.New("this deletes their tracked channels, progress, pins and ClickUp settings; add --yes to go ahead")
 			}
 			if err := st.DeleteUser(ctx, args[0]); err != nil {
 				return err
@@ -163,7 +163,7 @@ func userCmd(load loader) *cobra.Command {
 	}
 	remove.Flags().BoolVar(&yes, "yes", false, "really delete")
 
-	cmd.AddCommand(add, passwd, list, role, signout, remove, userTogglCmd(load))
+	cmd.AddCommand(add, passwd, list, role, signout, remove)
 	return cmd
 }
 

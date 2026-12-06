@@ -139,7 +139,7 @@ func TestLoginFlow(t *testing.T) {
 			ck = x
 		}
 	}
-	if ck == nil || !ck.HttpOnly || ck.SameSite != http.SameSiteStrictMode {
+	if ck == nil || !ck.HttpOnly || ck.SameSite != http.SameSiteLaxMode {
 		t.Fatalf("session cookie: %+v", ck)
 	}
 

@@ -139,7 +139,7 @@ func TestImportAgainstPostgres(t *testing.T) {
 		if err != nil {
 			t.Fatalf("run %d: %v", run, err)
 		}
-		if len(rep.Warnings) != 1 { // only "Nobody" has no channel
+		if len(rep.Warnings) != 1 { // only that Toggl settings were left out
 			t.Fatalf("run %d warnings: %v", run, rep.Warnings)
 		}
 	}
@@ -183,15 +183,11 @@ func TestImportAgainstPostgres(t *testing.T) {
 		{"empty note is NULL", "SELECT mark_note IS NULL FROM marks", true},
 		{"topics", "SELECT count(*) FROM channel_topics", int64(3)},
 		{"topic by name", "SELECT topi_name FROM channel_topics JOIN topics USING (user_id, topi_id) WHERE chan_id = $1", "Fun"},
-		{"rules", "SELECT count(*) FROM toggl_channel_rules", int64(2)},
-		{"blank entry name is NULL", "SELECT tcru_entry_name IS NULL FROM toggl_channel_rules WHERE chan_id = $1", true},
-		{"tags deduped ignoring case, first spelling kept",
-			"SELECT string_agg(tag_name, ',' ORDER BY tag_name) FROM tags", "Focus,Fun,Youtube"},
 		{"downloads on the device", "SELECT count(*) FROM device_videos JOIN devices USING (devi_id) WHERE devi_name = 'desk'", int64(1)},
 	}
 	for _, c := range checks {
 		var args []any
-		if c.name == "topic by name" || c.name == "blank entry name is NULL" {
+		if c.name == "topic by name" {
 			args = []any{chanB}
 		}
 		if got := one(c.q, args...); got != c.want {

@@ -70,8 +70,9 @@
     <div class="vbtools">
       <button class="vbtn pin" id="pin" hidden></button>
       <button class="vbtn done" id="complete" hidden></button>
-      <button class="vbtn" id="togglcfg"
-              title="How this channel or playlist shows up in Toggl Track (every channel, from Everything)">⏱ Toggl</button>
+      <a class="vbtn cugo" id="cugo" hidden target="_blank" rel="noopener"></a>
+      <button class="vbtn cu" id="cunew" hidden
+              title="Make the ClickUp task time on this source is tracked against">＋ ClickUp task</button>
       <button class="vbtn quiet" id="srcrefresh" hidden
               title="List it again from YouTube: new videos come in, removed ones are marked">↻ Refresh</button>
       <button class="vbtn quiet" id="shelve" hidden></button>
@@ -112,54 +113,62 @@
     <div><strong>{{.User.DisplayName}}</strong>
       <div class="sub">@{{.User.Name}}{{if .User.IsAdmin}} · admin{{end}}</div></div>
   </div>
-  <div class="dlsec">Toggl Track <span class="tgstate" id="tgstate"></span></div>
-  <div class="who hint" id="tgacct">Paste your API token from Toggl →
-    <em>Profile settings</em> → <em>API Token</em>. It is checked with Toggl,
-    stored locked, and never shown again — only replaced or removed.</div>
-  <form class="mk tgacct" id="tgform" autocomplete="off">
+  <div class="dlsec">ClickUp <span class="custate" id="custate"></span></div>
+  <div class="who hint">Time you spend watching is tracked in ClickUp, on one
+    task per playlist or channel, each set up from its own view. Paste your personal API token from ClickUp →
+    <em>Settings</em> → <em>Apps</em> → <em>API Token</em> (it starts with
+    <code>pk_</code>). It is checked with ClickUp, stored locked, and never shown
+    again — only replaced or removed.</div>
+  <form class="mk cuacct" id="cuform" autocomplete="off">
     <!-- Not type=password: Chrome would offer, or quietly fill in, the
          saved Flamingo sign-in here. The dots come from CSS instead. -->
-    <input id="tgtoken" type="text" placeholder="API token" name="toggl-api-token"
+    <input id="cutoken" type="text" placeholder="API token (pk_…)" name="clickup-api-token"
            autocomplete="off" autocapitalize="off" spellcheck="false"
            data-1p-ignore data-lpignore="true">
-    <input id="tgws" inputmode="numeric" placeholder="Workspace id (optional)"
-           autocomplete="off" spellcheck="false">
-    <button class="act get" id="tgsave">Connect</button>
-    <button type="button" class="act" id="tgclear" hidden>Disconnect</button>
+    <select id="cuteam" hidden aria-label="Workspace"></select>
+    <button class="act get" id="cusave">Connect</button>
+    <button type="button" class="act" id="cuclear" hidden>Disconnect</button>
   </form>
-  <div class="err" id="tgerr" hidden></div>
+  <div class="err" id="cuerr" hidden></div>
   <div class="bar2">
     <form method="post" action="/logout" class="grow"><button class="act" type="submit">Sign out</button></form>
     <button class="act" id="acctdone">Done</button>
   </div>
 </div></div>
 
-<div id="tgmodal" class="sheet"><div class="box wide">
-  <h3>Toggl Track <span class="count" id="tgscope"></span></h3>
-  <div class="who hint">One row per channel: what to call it in Toggl, the
-    project it counts towards, and any tags. A name you set is always used.
-    Left blank, the name is automatic: the playlist's title when you watch
-    from one, else the channel's — <em>Reset name</em> goes back to that.
-    Every entry is tagged <code>Youtube</code> and
-    <code>Youtube:&lt;channel&gt;</code> on its own. A project has to exist in
-    Toggl already — it will not be created for you. Needs your Toggl
-    account connected (your name, top right); without it the timer button stays
-    away.</div>
-  <div class="bar2">
-    <input id="tgfilter" class="grow" placeholder="Filter channels…"
-           autocomplete="off" spellcheck="false">
-    <button class="link" id="tgswitch"></button>
-  </div>
-  <div class="who hint bad" id="tgoff" hidden>
-    Your Toggl account is not connected yet, so nothing here can start a
-    timer. Add your API token in <button class="link" id="tgtoacct">your account</button>
-    (your name, top right).</div>
-  <datalist id="tgprojects"></datalist>
-  <div class="tgrows" id="tgrows"></div>
-  <div class="bar2">
-    <span class="count grow" id="tgnote"></span>
-    <button class="act" id="tgdone">Done</button>
-  </div>
+<div id="cumodal" class="sheet"><div class="box">
+  <h3>ClickUp task <span class="count" id="cusrc"></span></h3>
+  <div class="who hint" id="culoading">Asking ClickUp…</div>
+  <form id="cutaskform" autocomplete="off">
+    <div id="cubody" hidden>
+      <div id="cunewbits">
+        <label class="culabel" for="cuname">Name</label>
+        <div class="mk"><input id="cuname" placeholder="Task name" maxlength="500"></div>
+        <label class="culabel" for="culist">List</label>
+        <div class="mk"><select id="culist"></select></div>
+      </div>
+      <div id="cuhave" class="cuhave">
+        <span class="cuid" id="cuid"></span>
+        <a id="culink" target="_blank" rel="noopener" title="Open in ClickUp"></a>
+        <div class="who hint">Start the timer on it in ClickUp.</div>
+      </div>
+      <label class="culabel" for="cutags">Tags</label>
+      <div class="cutags"><span id="cuauto"></span>
+        <input id="cutags" placeholder="more tags, comma separated" spellcheck="false"></div>
+      <div class="who hint">Kept the same in ClickUp: change them here and the
+        task changes too. <b>flamingo</b> and <b>youtube</b> always stay.</div>
+      <label class="culabel" for="cufield">Link field</label>
+      <div class="mk"><select id="cufield"></select></div>
+      <div class="who hint">Saves <span class="cuurl" id="culinkto"></span>
+        <span id="cufieldnow"></span></div>
+    </div>
+    <div class="err" id="cutaskerr" hidden></div>
+    <div class="bar2">
+      <span class="grow"></span>
+      <button type="button" class="act" id="cucancel">Close</button>
+      <button class="act get" id="cusavebtn">Create task</button>
+    </div>
+  </form>
 </div></div>
 
 <div id="dlmodal" class="sheet"><div class="box wide">

@@ -38,7 +38,6 @@ type plan struct {
 	collections []collectionRow
 	marks       []markRow
 	topics      map[string][]string // topic name → channel ids
-	rules       map[string]*ruleRow // channel id → rule
 	downloads   []downloadRow
 
 	warnings []string
@@ -116,14 +115,6 @@ type markRow struct {
 	CreatedAt time.Time
 }
 
-type ruleRow struct {
-	source    string // the toggl_map name it came from
-	Name      *string
-	Project   *string
-	Tags      []string
-	CreatedAt time.Time
-}
-
 type downloadRow struct {
 	VidID        string
 	Size         *int64
@@ -179,7 +170,6 @@ func buildPlan(ctx context.Context, s *snapshot, res Resolver, now time.Time) (*
 	p := &plan{
 		channels:    map[string]*channelRow{},
 		topics:      map[string][]string{},
-		rules:       map[string]*ruleRow{},
 		defaultSort: "DEFAULT",
 	}
 	byID := map[string]*source{}
@@ -515,36 +505,9 @@ func buildPlan(ctx context.Context, s *snapshot, res Resolver, now time.Time) (*
 		p.topics[name] = dedupe(chans)
 	}
 
-	// --- Toggl rules ----------------------------------------------------------
-	for _, m := range s.toggl {
-		id, err := lookup(m.Channel)
-		if err != nil {
-			p.warn("Toggl settings for %q: %v; skipped", m.Channel, err)
-			continue
-		}
-		r := &ruleRow{source: m.Channel, Name: nonEmpty(m.Name.String), Project: nonEmpty(m.Project.String),
-			CreatedAt: epoch(m.SetAt)}
-		seen := map[string]bool{}
-		for _, tag := range strings.Split(m.Tags.String, ",") {
-			tag = strings.TrimSpace(tag)
-			if tag != "" && !seen[key(tag)] {
-				seen[key(tag)] = true
-				r.Tags = append(r.Tags, tag)
-			}
-		}
-		if prev, dup := p.rules[id]; dup {
-			// Two old names for one channel: the one that is the channel's
-			// own name wins.
-			keep, drop := prev, r
-			if key(m.Channel) == key(p.channels[id].Name) {
-				keep, drop = r, prev
-			}
-			p.warn("Toggl settings for %q and %q are the same channel; kept %q", prev.source, m.Channel, keep.source)
-			_ = drop
-			p.rules[id] = keep
-			continue
-		}
-		p.rules[id] = r
+	// Time is tracked in ClickUp now; the old Toggl settings have no home.
+	if len(s.toggl) > 0 {
+		p.warn("%d channels had Toggl settings; Toggl is gone, so they were not imported", len(s.toggl))
 	}
 	return p, nil
 }

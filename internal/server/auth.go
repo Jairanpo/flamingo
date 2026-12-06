@@ -31,17 +31,21 @@ func CurrentUser(r *http.Request) *auth.User {
 
 func (s *Server) secureCookies() bool { return strings.HasPrefix(s.cfg.PublicURL, "https://") }
 
+// The session cookie is SameSite=Lax, not Strict: Strict leaves it behind
+// whenever you arrive from another site, so a link in a ClickUp task
+// opened the sign-in page every time. Lax still keeps it off other sites'
+// forms, fetches and frames; sameOrigin below guards every change.
 func (s *Server) setSessionCookie(w http.ResponseWriter, token string, expires time.Time) {
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: token, Path: "/", Expires: expires,
-		HttpOnly: true, Secure: s.secureCookies(), SameSite: http.SameSiteStrictMode,
+		HttpOnly: true, Secure: s.secureCookies(), SameSite: http.SameSiteLaxMode,
 	})
 }
 
 func (s *Server) clearSessionCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: "", Path: "/", MaxAge: -1,
-		HttpOnly: true, Secure: s.secureCookies(), SameSite: http.SameSiteStrictMode,
+		HttpOnly: true, Secure: s.secureCookies(), SameSite: http.SameSiteLaxMode,
 	})
 }
 
@@ -85,8 +89,8 @@ func (s *Server) requireUser(next http.HandlerFunc) http.HandlerFunc {
 }
 
 // sameOrigin refuses state-changing requests sent by another site's page
-// (cross-site request forgery). The session cookie is SameSite=Strict as
-// well; this is the second lock on the same door.
+// (cross-site request forgery). The session cookie is SameSite=Lax as
+// well, which keeps it off other sites' form posts: two locks on one door.
 func sameOrigin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {

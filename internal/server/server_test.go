@@ -71,7 +71,7 @@ func TestHealthzAgainstPostgres(t *testing.T) {
 	}
 
 	var n int
-	if err := pool.QueryRow(ctx, "SELECT count(*) FROM sort_orders").Scan(&n); err != nil || n != 7 {
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM sort_orders").Scan(&n); err != nil || n != 8 { // with SHUFFLE
 		t.Fatalf("seeded sort orders = %d, %v", n, err)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Jairanpo/flamingo/internal/clickup"
 	"github.com/Jairanpo/flamingo/internal/library"
 )
 
@@ -124,7 +125,6 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/complete", s.requireUser(s.apiComplete))
 	mux.HandleFunc("POST /api/forget", s.requireUser(s.apiForget))
 	mux.HandleFunc("POST /api/rename", s.requireUser(s.apiRename))
-	mux.HandleFunc("POST /api/toggl", s.requireUser(s.apiToggl))
 	mux.HandleFunc("POST /api/topic", s.requireUser(s.apiTopic))
 	mux.HandleFunc("POST /api/sort", s.requireUser(s.apiSort))
 	mux.HandleFunc("POST /api/{action}/{vid}", s.requireUser(s.apiAction))
@@ -140,7 +140,6 @@ type sourceJSON struct {
 	Group     string  `json:"group"`
 	Topic     string  `json:"topic"`
 	Owner     *string `json:"owner"`
-	TgChannel string  `json:"tgchannel"`
 	Shelved   bool    `json:"shelved"`
 	Pinned    bool    `json:"pinned"`
 	Completed *int64  `json:"completed"` // when it was finished, Unix seconds
@@ -151,6 +150,8 @@ type sourceJSON struct {
 	// user has not said whether to take it.
 	YouTube *string `json:"youtube,omitempty"`
 	Renamed bool    `json:"renamed,omitempty"`
+	// The ClickUp task its time is tracked against, when it has one.
+	Task *clickup.Task `json:"task,omitempty"`
 }
 
 type pinJSON struct {
@@ -231,6 +232,11 @@ func (s *Server) apiState(w http.ResponseWriter, r *http.Request) {
 		s.failErr(w, err)
 		return
 	}
+	tasks, err := l.SourceTasks(ctx)
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
 	var sources []sourceJSON
 	isPlaylist := false
 	for _, g := range library.ByCreator(srcs) {
@@ -247,14 +253,14 @@ func (s *Server) apiState(w http.ResponseWriter, r *http.Request) {
 			if src.Kind != "channel" {
 				owner = src.ChanName
 			}
-			tg := ""
-			if src.ChanName != nil {
-				tg = strings.TrimSpace(*src.ChanName)
+			var task *clickup.Task
+			if t, ok := tasks[src.ID]; ok {
+				task = &t
 			}
 			sources = append(sources, sourceJSON{
 				ID: src.ID, Kind: src.Kind, Section: src.Section, Name: name,
 				Creator: g.Creator, Handle: src.Handle, Group: g.Key, Topic: src.Topic, Owner: owner,
-				TgChannel: tg, Shelved: src.Shelved, Pinned: src.Pinned, Completed: src.CompletedAt,
+				Task: task, Shelved: src.Shelved, Pinned: src.Pinned, Completed: src.CompletedAt,
 				Total: src.Total, Have: src.Have, Seen: src.Seen,
 				YouTube: src.YouTubeTitle, Renamed: src.Renamed,
 			})
@@ -306,17 +312,6 @@ func (s *Server) apiState(w http.ResponseWriter, r *http.Request) {
 		pins = append(pins, pj)
 	}
 
-	toggl, err := l.TogglMap(ctx)
-	if err != nil {
-		s.failErr(w, err)
-		return
-	}
-	tgChannels, err := l.TogglChannels(ctx)
-	if err != nil {
-		s.failErr(w, err)
-		return
-	}
-
 	// "default" means something different per view; name what it does here.
 	sorts := make([]map[string]string, 0, len(library.Sorts))
 	for _, so := range library.Sorts {
@@ -332,18 +327,16 @@ func (s *Server) apiState(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"videos":         videos,
-		"sources":        sources,
-		"collections":    colls,
-		"ordered":        (q.Collection != 0 || isPlaylist) && q.Sort == "default",
-		"sort":           q.Sort,
-		"sorts":          sorts,
-		"stats":          stats,
-		"jobs":           []any{}, // catalogue jobs arrive with step 4b
-		"pins":           pins,
-		"max_pins":       library.MaxPins,
-		"toggl":          toggl,
-		"toggl_channels": tgChannels,
+		"videos":      videos,
+		"sources":     sources,
+		"collections": colls,
+		"ordered":     (q.Collection != 0 || isPlaylist) && q.Sort == "default",
+		"sort":        q.Sort,
+		"sorts":       sorts,
+		"stats":       stats,
+		"jobs":        []any{}, // catalogue jobs arrive with step 4b
+		"pins":        pins,
+		"max_pins":    library.MaxPins,
 	})
 }
 
@@ -480,19 +473,6 @@ func (s *Server) apiForget(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		return map[string]any{"ok": true}, nil
-	})(w, r)
-}
-
-func (s *Server) apiToggl(w http.ResponseWriter, r *http.Request) {
-	s.withLib(func(ctx context.Context, l *library.Lib, b map[string]any) (any, error) {
-		if err := l.SetToggl(ctx, str(b, "channel"), str(b, "name"), str(b, "project"), str(b, "tags")); err != nil {
-			return nil, err
-		}
-		chans, err := l.TogglChannels(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"ok": true, "channels": chans}, nil
 	})(w, r)
 }
 

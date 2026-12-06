@@ -279,17 +279,11 @@ func TestLibraryAPI(t *testing.T) {
 	a.do("POST", "/api/collect/"+tV3, map[string]any{"collection": cid, "remove": true})
 	a.do("POST", "/api/shelve", map[string]any{"source": tPl, "value": false})
 
-	// Topics and Toggl rules.
+	// Topics.
 	if code, r := a.do("POST", "/api/topic", map[string]any{"creator": tChan, "topic": "  Study   time "}); code != 200 {
 		t.Fatalf("topic: %v", r)
 	}
 	eq(t, "topic", a.state("")["sources"].([]any)[0].(map[string]any)["topic"], "Study time")
-	_, r = a.do("POST", "/api/toggl", map[string]any{"channel": "alpha", "project": "Learning", "tags": "Youtube, Focus, youtube"})
-	ch := r["channels"].([]any)[0].(map[string]any)
-	eq(t, "toggl rule", []any{ch["channel"], ch["project"], ch["tags"]}, []any{"Alpha", "Learning", "Youtube, focus"})
-	eq(t, "bob toggl", b.state("")["toggl"], map[string]any{})
-	a.do("POST", "/api/toggl", map[string]any{"channel": "Alpha"})
-	eq(t, "toggl cleared", a.state("")["toggl"], map[string]any{})
 
 	// Forget drops the source for Ana only.
 	a.do("POST", "/api/forget", map[string]any{"source": tPl})

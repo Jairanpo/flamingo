@@ -15,7 +15,7 @@ storage:
 
 auth:
   session_ttl: 720h
-  secret_key_file: /run/secrets/flamingo_key   # seals Toggl tokens
+  secret_key_file: /run/secrets/flamingo_key   # seals ClickUp tokens
   signup: invite                         # invite | closed
 
 ytdlp:
