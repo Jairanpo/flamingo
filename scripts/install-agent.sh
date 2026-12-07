@@ -5,7 +5,7 @@
 # First time on this computer? Get a code in the app (⬇ set up downloads):
 #   scripts/install-agent.sh --server http://localhost:8430 --code XXXX-XXXX
 set -euo pipefail
-repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 (cd "$repo" && go build -trimpath -o "$tmp/flamingo" ./cmd/flamingo)

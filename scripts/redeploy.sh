@@ -3,7 +3,7 @@
 # then checks it answers. Docker needs root here:  sudo scripts/redeploy.sh
 # Migrations run on start (database.migrate_on_start).
 set -euo pipefail
-deploy="$(cd "$(dirname "${BASH_SOURCE[0]}")/../deploy" && pwd)"
+deploy="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../deploy" && pwd)"
 cd "$deploy"
 port=$(grep -s '^FLAMINGO_PORT=' .env | cut -d= -f2- || true)
 port=${port:-8420}

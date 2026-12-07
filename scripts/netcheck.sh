@@ -3,7 +3,7 @@
 # Compares name lookups and an HTTPS request inside the container with a
 # throwaway container told to use a public DNS server.
 set -uo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../deploy"
+cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../deploy"
 
 t() { local s=$(date +%s.%N); "$@"; echo "  -> exit $?, $(echo "$(date +%s.%N) - $s" | bc | cut -c1-5)s"; }
 

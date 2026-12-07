@@ -6,7 +6,7 @@
 # (https://login.tailscale.com/admin/dns), turn on MagicDNS and HTTPS
 # Certificates. Safe to run again.
 set -euo pipefail
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+root="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 deploy="$root/deploy"
 user="${SUDO_USER:?run it with sudo}"
 home="$(getent passwd "$user" | cut -d: -f6)"
