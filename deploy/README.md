@@ -118,6 +118,28 @@ is opened at an address other than `server_url` (a cloud server behind its
 own name), list it under `page_origins`. Logs: `journalctl --user -u
 flamingo-agent`.
 
+## Backups
+
+`sudo scripts/backup-timer.sh` schedules a copy of the database every Sunday
+at 03:00 (or at the next start, if the PC was off) and makes the first one
+now. Copies go to `~/Backups/flamingo/`, readable by you only; the newest 8
+are kept. `sudo scripts/backup-db.sh` makes one by hand.
+
+The copies live on the same disk as the database: copy some elsewhere now
+and then (a USB drive, another computer). Keep `deploy/flamingo_key` safe
+too, apart from them: without it, a restored database has lost its ClickUp
+tokens (reconnect ClickUp) but nothing else.
+
+Restoring one replaces everything in the database with that copy:
+
+```sh
+cd deploy
+docker compose stop server
+docker compose exec -T db pg_restore -U flamingo -d flamingo --clean --if-exists \
+  < ~/Backups/flamingo/flamingo-<date>.dump
+docker compose start server
+```
+
 ## Tests
 
 `go test -p 1 ./...` runs everything. The database tests run only when
