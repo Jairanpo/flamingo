@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 112">
+  <!-- Flamingo's mascot: a cartoon flamingo with headphones on, a little
+       smug, looking at what's playing next. Thick plum outlines, big shiny
+       eyes and a bent beak, after the Saturday-morning cartoons. -->
+  <defs>
+    <clipPath id="tip"><rect x="99" y="40" width="30" height="50"/></clipPath>
+    <linearGradient id="pink" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F6B6F4"/><stop offset="1" stop-color="#E287E8"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#3a0f2e" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">
+    <!-- chest, cut off by the frame -->
+    <ellipse cx="48" cy="118" rx="32" ry="16" fill="url(#pink)"/>
+    <!-- neck: an S from the chest up into the head -->
+    <path d="M44 106 C 34 96, 60 90, 50 70" fill="none" stroke-width="17"/>
+    <path d="M44 106 C 34 96, 60 90, 50 70" fill="none" stroke="#E995EC" stroke-width="11"/>
+    <!-- feather quiff, poking up through the headband -->
+    <path d="M44 22 C 38 8, 46 2, 50 10 C 50 0, 60 -1, 59 11 C 64 4, 72 8, 66 20 Z" fill="#F6B6F4"/>
+    <!-- head -->
+    <ellipse cx="55" cy="46" rx="30" ry="28" fill="url(#pink)"/>
+    <!-- cheek -->
+    <ellipse cx="43" cy="60" rx="6" ry="3.6" fill="#ff7fb0" stroke="none" opacity=".55"/>
+    <!-- eyes: big and shiny, looking ahead -->
+    <ellipse cx="52" cy="40" rx="10" ry="13.5" fill="#fff"/>
+    <ellipse cx="72" cy="40" rx="10" ry="13.5" fill="#fff"/>
+    <ellipse cx="56" cy="43" rx="5" ry="7.2" fill="#1d0b18" stroke="none"/>
+    <ellipse cx="76" cy="43" rx="5" ry="7.2" fill="#1d0b18" stroke="none"/>
+    <circle cx="57.8" cy="39.6" r="2" fill="#fff" stroke="none"/>
+    <circle cx="77.8" cy="39.6" r="2" fill="#fff" stroke="none"/>
+    <!-- heavy lids: the cool, unbothered look -->
+    <path d="M41.6 37 C 44 26, 60 25, 62.4 35 C 56 33, 47 34, 41.6 37 Z" fill="#E995EC"/>
+    <path d="M61.6 35 C 64 25, 80 26, 82.4 37 C 76 34, 67 33, 61.6 35 Z" fill="#E995EC"/>
+    <!-- one brow up -->
+    <path d="M65 22 C 70 18, 77 18, 81 22" fill="none"/>
+    <!-- beak: pale, bending down, a dark tip -->
+    <path d="M78 54 C 90 49, 102 50, 108 57 C 112 63, 110 72, 104 77
+             C 102 70, 95 66, 80 66 C 76 62, 75 57, 78 54 Z" fill="#FFE6D6"/>
+    <path d="M78 54 C 90 49, 102 50, 108 57 C 112 63, 110 72, 104 77
+             C 102 70, 95 66, 80 66 C 76 62, 75 57, 78 54 Z" fill="#3a0f2e" clip-path="url(#tip)"/>
+    <!-- grin, where the beak meets the face -->
+    <path d="M70 64 C 74 69, 80 69, 84 66" fill="none"/>
+    <!-- headphones: the band over the head, a cup on the near side -->
+    <path d="M27 44 C 24 10, 84 6, 86 30" fill="none" stroke-width="9"/>
+    <path d="M27 44 C 24 10, 84 6, 86 30" fill="none" stroke="#8fd08a" stroke-width="3.6"/>
+    <rect x="16" y="34" width="17" height="25" rx="8" fill="#8fd08a"/>
+    <rect x="20.5" y="39" width="8" height="15" rx="4" fill="#5fa65a" stroke="none"/>
+  </g>
+</svg>

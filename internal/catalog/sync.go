@@ -11,10 +11,10 @@ import (
 // Target is one source a sync lists again.
 type Target struct {
 	ID   string // channel id, playlist id, or PICKS:<channel id>
-	Kind string // channel | playlist | picks
+	Kind string // channel | playlist | picks | made (a playlist made in Flamingo)
 	Name string
 	url  string
-	vids []string // picks only: every video anyone picked from the channel
+	vids []string // picks: every video anyone picked from the channel; made: its videos
 }
 
 // SyncOptions choose what Targets returns.
@@ -33,7 +33,11 @@ func (c *Catalog) Targets(ctx context.Context, o SyncOptions) ([]Target, int, er
 		  FROM user_channels uc JOIN channels c USING (chan_id)
 		 GROUP BY c.chan_id
 		UNION ALL
-		SELECT p.play_id, 'playlist', p.play_title, bool_and(up.uspl_shelved), NULL
+		SELECT p.play_id, CASE WHEN p.play_made_by IS NULL THEN 'playlist' ELSE 'made' END,
+		       p.play_title, bool_and(up.uspl_shelved),
+		       CASE WHEN p.play_made_by IS NOT NULL THEN
+		            (SELECT array_agg(pv.vid_id ORDER BY pv.plvi_position)
+		               FROM playlist_videos pv WHERE pv.play_id = p.play_id) END
 		  FROM user_playlists up JOIN playlists p USING (play_id)
 		 GROUP BY p.play_id
 		UNION ALL
@@ -88,8 +92,10 @@ func (c *Catalog) Targets(ctx context.Context, o SyncOptions) ([]Target, int, er
 // Sync lists one target again and stores what changed. limit > 0 lists
 // only the newest that many, which never counts as a full pass.
 func (c *Catalog) Sync(ctx context.Context, t Target, limit int) (Result, error) {
-	if t.Kind == "picks" {
-		// Picks are refreshed in rounds: each is its own request.
+	if t.Kind == "picks" || t.Kind == "made" {
+		// Picks, and playlists made here, are refreshed in rounds: each
+		// video is its own request. Only the videos' details change; which
+		// videos a made playlist holds is its maker's to say.
 		total := Result{SourceID: t.ID, Kind: "playlist", Name: t.Name}
 		for i := 0; i < len(t.vids); i += 50 {
 			end := min(i+50, len(t.vids))

@@ -35,4 +35,8 @@ button.quiet { background:transparent; color:var(--dim); border:1px solid var(--
 /* Titles: Outfit, bold and geometric. */
 .brand { font-family:"Outfit","Nunito",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
   letter-spacing:-.005em; }
-.brand { font-weight:700; }
+.brand { font-weight:800; font-size:26px; display:flex; flex-direction:column;
+  align-items:center; text-align:center; }
+.brand .mascot { height:112px; width:auto; margin-bottom:2px;
+  filter:drop-shadow(0 3px 0 rgba(0,0,0,.35)); }
+.brand + .sub { text-align:center; }

@@ -92,6 +92,9 @@ type Source struct {
 	// since the user last chose a name (the page asks).
 	YouTubeTitle *string
 	Renamed      bool
+	// Made in Flamingo from video links, with its page on the maker's site.
+	Made bool
+	Site *string
 }
 
 func (l *Lib) Sources(ctx context.Context) ([]*Source, error) {
@@ -104,7 +107,8 @@ func (l *Lib) Sources(ctx context.Context) ([]*Source, error) {
 		       COALESCE(t.topi_name, ''),
 		       extract(epoch FROM s.src_completed_at)::bigint,
 		       p.play_title,
-		       COALESCE(up.uspl_seen_title <> p.play_title, false)
+		       COALESCE(up.uspl_seen_title <> p.play_title, false),
+		       p.play_made_by IS NOT NULL, p.play_site_url
 		  FROM user_sources($1) s
 		  LEFT JOIN user_playlists up ON up.user_id = $1 AND up.play_id = s.src_id
 		  LEFT JOIN playlists p ON p.play_id = up.play_id
@@ -115,7 +119,7 @@ func (l *Lib) Sources(ctx context.Context) ([]*Source, error) {
 		  LEFT JOIN topics t ON t.user_id = ct.user_id AND t.topi_id = ct.topi_id
 		 GROUP BY s.src_id, s.src_kind, s.src_section, s.src_title, s.chan_id, s.chan_name, s.chan_handle,
 		          s.src_shelved, s.src_pinned_at, s.sort_code, t.topi_name, s.src_completed_at,
-		          p.play_title, up.uspl_seen_title`, l.User, l.Device)
+		          p.play_title, up.uspl_seen_title, p.play_made_by, p.play_site_url`, l.User, l.Device)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +129,7 @@ func (l *Lib) Sources(ctx context.Context) ([]*Source, error) {
 		var s Source
 		if err := rows.Scan(&s.ID, &s.Kind, &s.Section, &s.Title, &s.ChanID, &s.ChanName, &s.Handle,
 			&s.Shelved, &s.PinnedAt, &s.Sort, &s.Total, &s.Have, &s.Seen, &s.Topic, &s.CompletedAt,
-			&s.YouTubeTitle, &s.Renamed); err != nil {
+			&s.YouTubeTitle, &s.Renamed, &s.Made, &s.Site); err != nil {
 			return nil, err
 		}
 		s.Pinned = s.PinnedAt != nil

@@ -279,3 +279,27 @@ func TestSafeNext(t *testing.T) {
 		}
 	}
 }
+
+// Behind tailscale serve the server sees the proxy's way in as the host, so
+// the page's own address (public_url) must count as the same site; any
+// other site still may not.
+func TestSameOriginBehindProxy(t *testing.T) {
+	h := sameOrigin(publicHost("https://pc.tail1234.ts.net"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	for _, c := range []struct {
+		origin string
+		want   int
+	}{
+		{"https://pc.tail1234.ts.net", http.StatusOK},
+		{"http://127.0.0.1:8430", http.StatusOK}, // the host itself
+		{"https://evil.example", http.StatusForbidden},
+		{"https://pc.tail1234.ts.net.evil.example", http.StatusForbidden},
+	} {
+		req := httptest.NewRequest("POST", "http://127.0.0.1:8430/api/pin", nil)
+		req.Header.Set("Origin", c.origin)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != c.want {
+			t.Errorf("%s: %d, want %d", c.origin, w.Code, c.want)
+		}
+	}
+}

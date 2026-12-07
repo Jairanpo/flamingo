@@ -175,9 +175,12 @@ main { padding:20px; flex:1; min-width:0; }
 #viewprog .track { width:90px; height:6px; border-radius:3px;
                    background:rgba(127,127,127,.25); overflow:hidden; }
 #viewprog .track i { display:block; height:100%; background:var(--ok); }
-.bar { position:absolute; left:0; right:0; bottom:0; height:3px;
-       background:rgba(255,255,255,.18); }
-.bar i { display:block; height:100%; background:var(--accent); }
+/* How far into a video you are: a bold flamingo strip right under the
+   thumbnail, so in-progress videos stand out across the whole grid. */
+.bar { height:7px; background:rgba(255,255,255,.12); flex:0 0 auto; }
+.bar i { display:block; height:100%; background:var(--flamingo);
+         border-radius:0 4px 4px 0; box-shadow:0 0 8px rgba(235,159,239,.65); }
+.card.watched .bar i { border-radius:0; box-shadow:none; }
 .meta { padding:10px 12px 12px; display:flex; flex-direction:column; gap:6px;
         flex:1; }
 .title { font-weight:560; font-size:14px; line-height:1.35; cursor:pointer;
@@ -494,6 +497,18 @@ body.hasfold #jobs { bottom:62px; }
 .schoice:disabled { opacity:.7; cursor:default; }
 @media (max-width:560px) { .schoices { grid-template-columns:1fr; } }
 .sheet .bar2 .grow { flex:1; }
+/* Make your own playlist: a third card, the full width under the other
+   two, dashed since it builds something rather than tracking what exists. */
+.schoice.smake { grid-column:1/-1; border-style:dashed; }
+.sheet label.mkf { flex-direction:column; align-items:stretch; gap:5px; cursor:default;
+                   font-size:12.5px; color:var(--dim); padding:0; margin-top:12px; }
+.sheet label.mkf:first-child { margin-top:0; }
+.sheet label.mkf i { font-style:normal; opacity:.75; }
+.sheet .mkf input, .sheet .mkf textarea { background:var(--bg); color:var(--ink);
+  border:1px solid var(--edge); border-radius:8px; padding:7px 10px; font:inherit;
+  font-size:13.5px; }
+.sheet .mkf textarea { resize:vertical; min-height:120px; font-size:12.5px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre; }
 .sheet .link { border:0; background:none; color:var(--accent); font:inherit;
                font-size:12.5px; padding:2px 4px; cursor:pointer; }
 .sheet .link:hover { text-decoration:underline; }
@@ -548,7 +563,15 @@ body.hasfold #jobs { bottom:62px; }
 /* Titles: Outfit, bold and geometric. */
 .brand, .title, #vbname, #pmeta h2, .sheet h3 { font-family:"Outfit","Nunito",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
   letter-spacing:-.005em; }
-.brand { font-weight:700; font-size:17px; }
+.brand { font-weight:800; font-size:21px; display:flex; align-items:center; gap:6px; }
+/* The mascot: a cartoon flamingo in headphones. It bobs to the beat when
+   you point at it, unless you asked for less motion. */
+.brand .mascot { height:50px; width:auto; margin:-8px 0 -10px -6px;
+  filter:drop-shadow(0 2px 0 rgba(0,0,0,.35)); transform-origin:40% 95%; }
+.brand:hover .mascot { animation:bob .9s ease-in-out 2; }
+@keyframes bob { 0%,100% { transform:rotate(0) } 25% { transform:rotate(-6deg) translateY(-2px) }
+  75% { transform:rotate(4deg) } }
+@media (prefers-reduced-motion:reduce) { .brand:hover .mascot { animation:none; } }
 .title { font-weight:600; }
 #pmeta h2 { font-weight:700; font-size:18px; }
 
@@ -617,6 +640,8 @@ body.hasfold #jobs { bottom:62px; }
 .vbtn:hover { border-color:var(--blush); color:var(--blush); }
 .vbtn:disabled { opacity:.5; cursor:default; }
 .vbtn.pin { background:var(--slate); color:var(--blush); border-color:var(--blush); }
+.vbtn.pin.strain { color:var(--warm); border-color:var(--warm); }
+.vbtn.pin:disabled { opacity:.75; cursor:not-allowed; }
 .vbtn.quiet { background:transparent; color:var(--dim); font-weight:600; }
 .vbtn.done { background:rgba(127,212,168,.12); color:var(--ok); border-color:var(--ok); }
 .vbtn.done.quiet { background:transparent; color:var(--dim); border-color:var(--slate); }

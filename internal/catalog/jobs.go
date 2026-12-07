@@ -28,7 +28,8 @@ type task struct {
 	job     *Job
 	ref     string
 	section string
-	target  *Target // set for a refresh: list a tracked source again
+	target  *Target   // set for a refresh: list a tracked source again
+	make    *MakeSpec // set for a playlist made from video links
 }
 
 // Queue runs Add jobs one at a time. One worker, not several: each is a
@@ -69,7 +70,7 @@ func (q *Queue) Enqueue(user int32, ref, section string) Job {
 	j := &Job{ID: key, Title: strings.TrimSpace(ref), Kind: "source", State: "queued"}
 	q.jobs[user] = append(q.jobs[user], j)
 	select {
-	case q.tasks <- task{user, j, ref, section, nil}:
+	case q.tasks <- task{user: user, job: j, ref: ref, section: section}:
 	default:
 		msg := "too many sources waiting; try again in a minute"
 		j.State, j.Detail, j.Error = "error", "failed", &msg
@@ -99,6 +100,34 @@ func (q *Queue) EnqueueRefresh(user int32, t Target) Job {
 	q.jobs[user] = append(q.jobs[user], j)
 	select {
 	case q.tasks <- task{user: user, job: j, target: &t}:
+	default:
+		msg := "too many sources waiting; try again in a minute"
+		j.State, j.Detail, j.Error = "error", "failed", &msg
+	}
+	return *j
+}
+
+// EnqueueMake makes (or changes) a playlist from video links, on the same
+// queue and cards. Keyed by the playlist when changing one, else by its
+// name, so a double-click joins the first.
+func (q *Queue) EnqueueMake(user int32, spec MakeSpec) Job {
+	q.start()
+	key := "src:made:" + strings.ToLower(spec.Name)
+	if spec.ID != "" {
+		key = "src:made:" + spec.ID
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, j := range q.jobs[user] {
+		if j.ID == key && j.live() {
+			return *j
+		}
+	}
+	q.dropLocked(user, key)
+	j := &Job{ID: key, Title: spec.Name, Kind: "source", State: "queued"}
+	q.jobs[user] = append(q.jobs[user], j)
+	select {
+	case q.tasks <- task{user: user, job: j, make: &spec}:
 	default:
 		msg := "too many sources waiting; try again in a minute"
 		j.State, j.Detail, j.Error = "error", "failed", &msg
@@ -168,7 +197,10 @@ func (q *Queue) work() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		var res Result
 		var err error
-		if t.target != nil {
+		progress := func(d string) { q.set(func() { j.Detail = d }) }
+		if t.make != nil {
+			res, err = q.Cat.Make(ctx, t.user, *t.make, progress)
+		} else if t.target != nil {
 			q.set(func() { j.Detail = "listing it again…" })
 			res, err = q.Cat.Sync(ctx, *t.target, 0)
 			if res.Name == "" {
@@ -178,9 +210,7 @@ func (q *Queue) work() {
 				res.SourceID = t.target.ID
 			}
 		} else {
-			res, err = q.Cat.Add(ctx, t.user, t.ref, t.section, func(d string) {
-				q.set(func() { j.Detail = d })
-			})
+			res, err = q.Cat.Add(ctx, t.user, t.ref, t.section, progress)
 		}
 		cancel()
 		q.set(func() {

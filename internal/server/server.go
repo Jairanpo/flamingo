@@ -87,7 +87,7 @@ func (s *Server) Handler() http.Handler {
 	s.routesMedia(mux)
 	s.routesClickup(mux)
 	s.routesDevices(mux)
-	return securityHeaders(sameOrigin(mux))
+	return securityHeaders(sameOrigin(publicHost(s.cfg.PublicURL), mux))
 }
 
 // healthz answers 200 when the database is reachable, 503 when it is not.

@@ -91,7 +91,10 @@ func (s *Server) requireUser(next http.HandlerFunc) http.HandlerFunc {
 // sameOrigin refuses state-changing requests sent by another site's page
 // (cross-site request forgery). The session cookie is SameSite=Lax as
 // well, which keeps it off other sites' form posts: two locks on one door.
-func sameOrigin(next http.Handler) http.Handler {
+// The page's own address is this request's host, or public_url's: behind a
+// proxy (tailscale serve, Caddy) the host the server sees can be the
+// proxy's way in rather than the address in the browser.
+func sameOrigin(public string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
@@ -99,7 +102,8 @@ func sameOrigin(next http.Handler) http.Handler {
 			return
 		}
 		if origin := r.Header.Get("Origin"); origin != "" {
-			if o, err := url.Parse(origin); err != nil || o.Host != r.Host {
+			if o, err := url.Parse(origin); err != nil ||
+				(!strings.EqualFold(o.Host, r.Host) && (public == "" || !strings.EqualFold(o.Host, public))) {
 				http.Error(w, "cross-site request refused", http.StatusForbidden)
 				return
 			}
@@ -109,6 +113,15 @@ func sameOrigin(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// publicHost is public_url's host (with its port, if any), or "".
+func publicHost(public string) string {
+	u, err := url.Parse(strings.TrimSpace(public))
+	if err != nil {
+		return ""
+	}
+	return u.Host
 }
 
 // agentOrigin is where the page finds this computer's helper; app.js has

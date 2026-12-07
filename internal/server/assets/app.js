@@ -440,15 +440,22 @@ function paintShelve(sources) {
   const src = state.source && sources.find(s => s.id === state.source);
   b.hidden = $("#forget").hidden = $("#pin").hidden = $("#complete").hidden =
     $("#srcrefresh").hidden = !src;
+  $("#srcedit").hidden = !(src && src.made);
   if (!src) return;
-  const pb = $("#pin"), full = !src.pinned && state.pins.length >= state.maxPins;
-  pb.textContent = src.pinned ? "Remove from Focus"
-                 : src.completed ? "◎ Back to Focus" : "◎ Move to Focus";
+  // The count is on the button, where the choice is made, so the limit
+  // pushes back before you take on more than you can finish.
+  const n = state.pins.length, max = state.maxPins;
+  const pb = $("#pin"), full = !src.pinned && n >= max;
+  pb.textContent = src.pinned ? `Remove from Focus · ${n} of ${max}`
+                 : full ? `◎ Focus is full · ${n} of ${max}`
+                 : `${src.completed ? "◎ Back to Focus" : "◎ Move to Focus"} · ${n} of ${max} used`;
   pb.classList.toggle("quiet", src.pinned);
+  // Past three, adding one more is a stretch: the button says so in colour.
+  pb.classList.toggle("strain", !src.pinned && n >= 3);
   pb.disabled = full;
   pb.title = src.pinned ? "Take it off your Focus; it goes back to the backlog"
-           : full ? `${state.maxPins} in Focus already — finish one first`
-           : "Put it on your Focus dashboard, the things you are working through now";
+           : full ? `${max} in Focus already — finish one first`
+           : `Adding it makes ${n + 1}. ${LEVELS[Math.min(n + 1, LEVELS.length - 1)]}`;
   const cb = $("#complete");
   cb.textContent = src.completed ? `✓ Completed ${fmtDay(src.completed)}` : "✓ Mark complete";
   cb.classList.toggle("quiet", !src.pinned && !src.completed);
@@ -796,8 +803,8 @@ function card(v, seq) {
       ${v.duration ? `<span class="badge">${fmtDur(v.duration)}</span>` : ''}
       ${v.marks ? `<span class="flag" style="top:auto;bottom:6px" title="${v.marks} marked spot${v.marks > 1 ? "s" : ""}">🔖 ${v.marks}</span>` : ''}
       <span class="flag seen" title="Watched" ${v.watched ? '' : 'hidden'}>✓</span>
-      ${pct ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
     </div>
+    ${pct ? `<div class="bar" title="${Math.round(pct)}% watched"><i style="width:${pct}%"></i></div>` : ''}
     <div class="meta">
       <div class="title"></div>
       <div class="sub"></div>
@@ -1243,16 +1250,26 @@ const heldAhead = (sb, at) => {
 };
 // The browser caps each buffer (Chrome: about 150 MB of picture). At 1440p
 // and up, a minute ahead plus half a minute behind does not fit. When it is
-// full, keep less behind and look less far ahead from then on, then wait for
-// playback to use some up. Says whether the piece went in.
-async function append(t, bytes, now) {
-  for (let trimmed = false; ; trimmed = true) {
+// full, let go of what is behind, then of anything held past this piece that
+// is not the stretch being played: jumping back leaves the stretch you came
+// from ahead of you, filling the buffer, and without this the piece you
+// jumped to never fits and the video sits loading for good. After that, keep
+// less behind and look less far ahead from then on, and wait for playback to
+// use some up. Says whether the piece went in.
+async function append(t, bytes, now, seg) {
+  for (let tries = 0; ; tries++) {
     try { await sbDo(t.sb, () => t.sb.appendBuffer(bytes)); return true; }
     catch (e) {
       if (e.name !== "QuotaExceededError") throw e;
       t.behind = 5;
-      if (!trimmed && now > 5) {
+      if (tries === 0 && now > 5) {
         await sbDo(t.sb, () => t.sb.remove(0, now - 5));
+        continue;
+      }
+      const b = t.sb.buffered, from = Math.max(seg.end, now + heldAhead(t.sb, now));
+      if (tries <= 1 && b.length && b.end(b.length - 1) > from + 0.5) {
+        await sbDo(t.sb, () => t.sb.remove(from, b.end(b.length - 1)));
+        tries = 1;
         continue;
       }
       const ahead = heldAhead(t.sb, now);
@@ -1363,6 +1380,14 @@ async function playTracks(me, v, vid, meta, paused, heights) {
         const b = t.sb.buffered;
         if (b.length && b.start(0) < now - t.behind - 10)
           await sbDo(t.sb, () => t.sb.remove(0, now - t.behind));
+        // And of a stretch left far ahead by jumping back: it is fetched
+        // again when playback gets there.
+        for (let i = 0; i < b.length; i++)
+          if (b.start(i) > now + t.ahead + 30) {
+            const from = b.start(i), to = b.end(b.length - 1);
+            await sbDo(t.sb, () => t.sb.remove(from, to));
+            break;
+          }
         const seg = t.segs.find(s => s.end > now && s.start < now + t.ahead
                                      && !buffered(t.sb, s));
         if (!seg) break;
@@ -1371,7 +1396,7 @@ async function playTracks(me, v, vid, meta, paused, heights) {
                                           : await rangeBytes(t.url, seg.lo, seg.hi);
         t.held = null;
         if (!me.alive) return;
-        if (!(await append(t, bytes, now))) { t.held = {seg, bytes}; break; }
+        if (!(await append(t, bytes, now, seg))) { t.held = {seg, bytes}; break; }
         if (me.stalled) { me.stalled = false; streamStatus("Streaming — nothing is saved to disk."); }
       }
       // Tell the player there is no more once both tracks hold their last piece.
@@ -2278,6 +2303,9 @@ function srcError(msg) {
 function askMode() {
   $("#sask").hidden = false;
   $("#spick").hidden = true;
+  $("#smake").hidden = true;
+  makingId = null;
+  $("#shint").innerHTML = SRC_HINT;
   $("#serr").hidden = true;
   $("#stitle").textContent = "Add a source";
   paintSrcChoices();
@@ -2285,6 +2313,7 @@ function askMode() {
 }
 function pickMode(creator, playlists) {
   $("#sask").hidden = true;
+  $("#smake").hidden = true;
   $("#spick").hidden = false;
   $("#serr").hidden = true;
   $("#shint").hidden = true;
@@ -2406,6 +2435,66 @@ async function addPicked() {
     paintPickCount();
   }
 }
+/* A playlist made here from video links, for a course that lives on its
+   maker's own site with its videos unlisted on YouTube. The order pasted is
+   the order to watch. It is then a playlist like any other: Focus, sorting,
+   a ClickUp task. makingId is the one being changed; null makes a new one. */
+const SRC_HINT = $("#shint").innerHTML;
+let makingId = null;
+function makeMode(d) {
+  makingId = d ? d.source : null;
+  $("#sask").hidden = $("#spick").hidden = true;
+  $("#smake").hidden = false;
+  $("#serr").hidden = true;
+  $("#stitle").textContent = d ? `Edit “${d.name}”` : "Make a playlist";
+  $("#shint").hidden = false;
+  $("#shint").textContent = d
+    ? "Add, remove or reorder the links: the playlist follows this list."
+    : "Paste its videos' YouTube links, one per line, in the order to watch " +
+      "them. Unlisted ones work: the link is enough.";
+  $("#mkname").value = d ? d.name : "";
+  $("#mksite").value = d ? d.site : "";
+  $("#mklinks").value = d ? d.links.join("\n") + "\n" : "";
+  $("#mkgo").textContent = d ? "Save" : "Make playlist";
+  $("#mkback").hidden = !!d;
+  paintMakeCount();
+  (d ? $("#mklinks") : $("#mkname")).focus();
+}
+// How many videos the box holds, so a bad paste shows before it is sent.
+function paintMakeCount() {
+  const n = $("#mklinks").value.split(/[\s,]+/).filter(Boolean).length;
+  $("#mkcount").textContent = n ? `${n} link${n === 1 ? "" : "s"}` : "";
+}
+$("#mklinks").addEventListener("input", paintMakeCount);
+$("#smakego").onclick = () => makeMode(null);
+$("#mkback").onclick = askMode;
+$("#smake").onsubmit = async e => {
+  e.preventDefault();
+  const name = $("#mkname").value.trim(), links = $("#mklinks").value;
+  if (!name) { srcError("Give the playlist a name."); $("#mkname").focus(); return; }
+  if (!links.trim()) { srcError("Paste the links of its videos, one per line."); return; }
+  const btn = $("#mkgo");
+  btn.disabled = true;
+  try {
+    const body = {name, links, site: $("#mksite").value.trim()};
+    if (makingId) body.source = makingId;
+    const r = await post("/api/sources/made", body);
+    pendingSource = r.job.id;  // lands in it once its videos are read
+    closeSrc();
+    pollJobs();
+  } catch (err) { srcError(err.message); }
+  finally { btn.disabled = false; }
+};
+$("#srcedit").onclick = async () => {
+  const src = state.sources.find(s => s.id === state.source);
+  if (!src || !src.made) return;
+  try {
+    const d = await api(`/api/sources/made?source=${encodeURIComponent(src.id)}`);
+    $("#srcmodal").classList.add("on");
+    makeMode(d);
+  } catch (err) { alert(err.message); }
+};
+
 $("#sadd").onclick = addSource;
 $("#sbrowse").onclick = browseSource;
 $("#sall").onclick = () => setAll(true);

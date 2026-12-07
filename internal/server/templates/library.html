@@ -10,7 +10,7 @@
 <body>
 <header>
 <div class="hrow top">
-  <div class="brand">Flamingo<span>·</span></div>
+  <div class="brand"><img class="mascot" src="/assets/mascot.svg" alt="" width="54" height="50">Flamingo</div>
   <input type="search" id="q" placeholder="Search titles and descriptions…" autocomplete="off">
   <!-- Adding what to watch is the main thing you do here: up top, filled. -->
   <button class="addsrc" id="newsrc" type="button"
@@ -73,6 +73,8 @@
       <a class="vbtn cugo" id="cugo" hidden target="_blank" rel="noopener"></a>
       <button class="vbtn cu" id="cunew" hidden
               title="Make the ClickUp task time on this source is tracked against">＋ ClickUp task</button>
+      <button class="vbtn quiet" id="srcedit" hidden
+              title="Change its name, site link, or its videos and their order">✎ Videos</button>
       <button class="vbtn quiet" id="srcrefresh" hidden
               title="List it again from YouTube: new videos come in, removed ones are marked">↻ Refresh</button>
       <button class="vbtn quiet" id="shelve" hidden></button>
@@ -216,8 +218,28 @@
       <button class="schoice" id="sadd" type="button">
         <b>Track the whole channel</b>
         <span>Every upload, now and later</span></button>
+      <button class="schoice smake" id="smakego" type="button">
+        <b>✎ Make your own playlist →</b>
+        <span>From video links, in the order you paste them: for a course that
+          lives on someone's own site, its videos unlisted on YouTube</span></button>
     </div>
   </div>
+  <!-- A playlist made here, in the order the links are pasted. -->
+  <form id="smake" hidden autocomplete="off">
+    <label class="mkf">Name
+      <input id="mkname" maxlength="256" spellcheck="false"
+             placeholder="Houdini FX: Pyro Fundamentals"></label>
+    <label class="mkf"><span>Its page on their site <i>· optional</i></span>
+      <input id="mksite" type="url" maxlength="512" spellcheck="false"
+             placeholder="https://www.rebelway.net/…"></label>
+    <label class="mkf">Video links, in watching order
+      <textarea id="mklinks" rows="8" spellcheck="false"
+                placeholder="https://youtu.be/…&#10;https://www.youtube.com/watch?v=…"></textarea></label>
+    <div class="bar2">
+      <button class="link" id="mkback" type="button">← back</button>
+      <span class="count grow" id="mkcount"></span>
+      <button class="act primary" id="mkgo">Make playlist</button></div>
+  </form>
   <div id="spick" hidden>
     <div class="bar2" style="margin-top:0">
       <span class="count grow" id="spickwho"></span>

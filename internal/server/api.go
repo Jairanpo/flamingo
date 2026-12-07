@@ -150,6 +150,9 @@ type sourceJSON struct {
 	// user has not said whether to take it.
 	YouTube *string `json:"youtube,omitempty"`
 	Renamed bool    `json:"renamed,omitempty"`
+	// Made in Flamingo from video links; its page on the maker's site.
+	Made bool    `json:"made,omitempty"`
+	Site *string `json:"site,omitempty"`
 	// The ClickUp task its time is tracked against, when it has one.
 	Task *clickup.Task `json:"task,omitempty"`
 }
@@ -262,7 +265,7 @@ func (s *Server) apiState(w http.ResponseWriter, r *http.Request) {
 				Creator: g.Creator, Handle: src.Handle, Group: g.Key, Topic: src.Topic, Owner: owner,
 				Task: task, Shelved: src.Shelved, Pinned: src.Pinned, Completed: src.CompletedAt,
 				Total: src.Total, Have: src.Have, Seen: src.Seen,
-				YouTube: src.YouTubeTitle, Renamed: src.Renamed,
+				YouTube: src.YouTubeTitle, Renamed: src.Renamed, Made: src.Made, Site: src.Site,
 			})
 			if src.ID == q.Source && src.Kind == "playlist" {
 				isPlaylist = true

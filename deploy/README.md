@@ -60,19 +60,33 @@ docker compose exec server flamingo sync -c /etc/flamingo/server.yaml --source U
 The image pins yt-dlp (`YTDLP_VERSION` in the Dockerfile). When YouTube
 changes and listings start failing, bump it and rebuild.
 
-## Toggl Track
+## ClickUp
 
-Each person connects their own account from the page: **your name (top right) → Toggl
-Track**, paste the API token (Toggl → Profile settings), optionally a
-workspace id. The server checks it with Toggl, seals it with
-`flamingo_key`, and never shows it again — it can only be replaced or
-removed. Lose the key and everyone sets their token again.
+Time is tracked in ClickUp. Each person connects their own account from the
+page: **your name (top right) → ClickUp**, paste a personal API token
+(ClickUp → Settings → Apps). The server checks it with ClickUp, seals it with
+`flamingo_key`, and never shows it again. Lose the key and everyone pastes
+their token again.
 
-An admin can do the same from the terminal:
+## Reaching it from your other devices: Tailscale
 
-```sh
-sudo scripts/set-toggl.sh jair        # --workspace ID, or --clear to disconnect
-```
+The server listens on this computer only (`127.0.0.1`). Your laptop and
+phone reach it through [Tailscale](https://tailscale.com), a private network
+of your own devices, at `https://<this-computer>.<tailnet>.ts.net` with a
+real certificate. Nothing is open to the internet.
+
+1. Install Tailscale here: `curl -fsSL https://tailscale.com/install.sh | sh`
+2. In the admin console (<https://login.tailscale.com/admin/dns>) turn on
+   **MagicDNS** and **HTTPS Certificates**.
+3. `sudo scripts/tailscale-setup.sh`. It signs this computer in, serves
+   Flamingo over HTTPS on the tailnet, sets `public_url` to that address,
+   lets this computer's agent accept the page from it, and redeploys.
+4. On each other device: install Tailscale, sign in with the same account,
+   open the address the script printed. A laptop that should keep downloads
+   pairs its agent with `--server` set to that address.
+
+ClickUp tasks made before the move link to the old address: open each
+source's ClickUp sheet and save it to write the new link.
 
 ## Downloads: the agent on each computer
 

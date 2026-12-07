@@ -1,6 +1,6 @@
 # The central server and its database. Run from this directory:
 #   cp .env.example .env   # then set a real password
-#   openssl rand -base64 32 > flamingo_key   # seals Toggl tokens; keep it
+#   openssl rand -base64 32 > flamingo_key   # seals ClickUp tokens; keep it
 #   docker compose up -d --build
 #   curl localhost:8420/healthz
 
@@ -45,8 +45,10 @@ services:
     volumes:
       - ./server.yaml:/etc/flamingo/server.yaml:ro
       - thumbs:/data/thumbs
+    # This computer only: other devices reach it through Tailscale
+    # (scripts/tailscale-setup.sh), with HTTPS, never straight off the LAN.
     ports:
-      - "${FLAMINGO_PORT:-8420}:8420"
+      - "127.0.0.1:${FLAMINGO_PORT:-8420}:8420"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8420/healthz"]
       interval: 10s

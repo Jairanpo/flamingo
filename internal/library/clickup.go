@@ -180,6 +180,8 @@ type TrackedSource struct {
 	Title   string
 	Channel string        // the channel's @handle, else its name
 	Task    *clickup.Task // nil: none yet
+	Made    bool          // a playlist made in Flamingo from video links
+	Site    string        // a made playlist's page on its maker's site
 }
 
 // TaskName is what a new task is called unless the person changes it:
@@ -193,7 +195,11 @@ func (s TrackedSource) TaskName() string {
 }
 
 // YouTubeURL is the source's page on YouTube, for the task's description.
+// A made playlist has none: its site page stands in, when it was given.
 func (s TrackedSource) YouTubeURL(chanID string) string {
+	if s.Made {
+		return s.Site
+	}
 	if s.Kind == "playlist" && !strings.HasPrefix(s.ID, "PICKS:") {
 		return "https://www.youtube.com/playlist?list=" + s.ID
 	}
@@ -204,19 +210,25 @@ func (s TrackedSource) YouTubeURL(chanID string) string {
 func (l *Lib) TrackedSourceOf(ctx context.Context, source string) (TrackedSource, string, error) {
 	var s TrackedSource
 	var chanID string
-	var tid, tname, turl *string
+	var tid, tname, turl, site *string
 	err := l.Pool.QueryRow(ctx, `
 		SELECT s.src_id, s.src_kind, COALESCE(s.src_title, s.chan_name, ''), COALESCE(s.chan_id, ''),
 		       COALESCE(NULLIF(trim(s.chan_handle), ''), trim(s.chan_name), ''),
-		       t.cust_task_id, t.cust_task_name, t.cust_task_url
+		       t.cust_task_id, t.cust_task_name, t.cust_task_url,
+		       p.play_made_by IS NOT NULL, p.play_site_url
 		  FROM user_sources($1) s
 		  LEFT JOIN clickup_source_tasks t ON t.user_id = $1 AND t.cust_source = s.src_id
-		 WHERE s.src_id = $2`, l.User, source).Scan(&s.ID, &s.Kind, &s.Title, &chanID, &s.Channel, &tid, &tname, &turl)
+		  LEFT JOIN playlists p ON p.play_id = s.src_id
+		 WHERE s.src_id = $2`, l.User, source).Scan(&s.ID, &s.Kind, &s.Title, &chanID, &s.Channel,
+		&tid, &tname, &turl, &s.Made, &site)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, "", ErrUnknownSource
 	}
 	if err != nil {
 		return s, "", err
+	}
+	if site != nil {
+		s.Site = *site
 	}
 	if tid != nil {
 		s.Task = &clickup.Task{ID: *tid, Name: *tname, URL: *turl}

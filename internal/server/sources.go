@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"regexp"
 	"strings"
@@ -25,6 +26,55 @@ func (s *Server) routesSources(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/sources", s.requireUser(s.apiAddSources))
 	mux.HandleFunc("POST /api/sources/browse", s.requireUser(s.apiBrowse))
 	mux.HandleFunc("POST /api/sources/refresh", s.requireUser(s.apiRefreshSource))
+	mux.HandleFunc("GET /api/sources/made", s.requireUser(s.apiMade))
+	mux.HandleFunc("POST /api/sources/made", s.requireUser(s.apiMake))
+}
+
+// apiMade is one of the user's made playlists, for its form: the name,
+// the site link and the videos' links in order.
+func (s *Server) apiMade(w http.ResponseWriter, r *http.Request) {
+	spec, err := s.jobs.Cat.Made(r.Context(), CurrentUser(r).ID, r.URL.Query().Get("source"))
+	if errors.Is(err, catalog.ErrNotYours) {
+		fail(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	links := make([]string, len(spec.Videos))
+	for i, v := range spec.Videos {
+		links[i] = "https://www.youtube.com/watch?v=" + v
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"source": spec.ID, "name": spec.Name,
+		"site": spec.Site, "links": links})
+}
+
+// apiMake takes {source?, name, site, links} and makes a playlist from the
+// video links (one per line, in watching order), or changes the one named
+// by source. Reading each video takes a moment, so it goes on the queue and
+// a card reports it, as adding does.
+func (s *Server) apiMake(w http.ResponseWriter, r *http.Request) {
+	b := body(r)
+	user := CurrentUser(r).ID
+	vids, err := catalog.ParseVideoLinks(str(b, "links"))
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	spec, err := catalog.CheckMake(catalog.MakeSpec{ID: strings.TrimSpace(str(b, "source")),
+		Name: str(b, "name"), Site: str(b, "site"), Videos: vids})
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if spec.ID != "" {
+		if _, err := s.jobs.Cat.Made(r.Context(), user, spec.ID); err != nil {
+			fail(w, http.StatusNotFound, catalog.ErrNotYours.Error())
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "job": s.jobs.EnqueueMake(user, spec)})
 }
 
 // apiRefreshSource takes {source} and lists that one source again, as

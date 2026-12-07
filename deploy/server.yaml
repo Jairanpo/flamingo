@@ -4,7 +4,7 @@
 
 listen: ":8420"
 # The address browsers open Flamingo at (docker-compose publishes 8430).
-public_url: "http://localhost:8430"
+public_url: "https://pop-os.tail49d004.ts.net"
 
 database:
   url: "postgres://flamingo:${FLAMINGO_DB_PASSWORD}@db:5432/flamingo?sslmode=disable"
