@@ -492,6 +492,46 @@ body.hasfold #jobs { bottom:62px; }
   .mrow.flash .mbox { animation:none; }
   .sheet .xclose:hover { transform:none; }
 }
+/* Bulk: each collection a button; its box shows ＋ until the selection
+   went in. */
+.sheet .mrow.bulk { display:flex; align-items:center; gap:11px; width:100%; padding:9px 11px;
+                    border-radius:8px; border:1px solid var(--edge); background:var(--well);
+                    color:var(--ink); font:inherit; font-size:14px; text-align:left; cursor:pointer;
+                    transition:border-color .15s, background .15s; }
+.sheet .mrow.bulk:hover { border-color:var(--accent); }
+.sheet .mrow.bulk.in { border-color:var(--ok);
+                       background:color-mix(in srgb, var(--ok) 13%, var(--well)); }
+.mrow .mbox.plus::after { content:"＋"; color:var(--dim); font-size:13px; }
+.mrow.in .mbox.plus::after { content:"✓"; color:var(--on-accent); }
+
+/* Selecting several videos: a box on every card, green once picked, and
+   the card's own buttons stand aside. */
+body.selecting #grid .card { cursor:pointer; }
+body.selecting #grid .card .row { opacity:.45; }
+body.selecting #grid .card .thumbwrap::after {
+  content:""; position:absolute; top:8px; left:50%; transform:translateX(-50%); z-index:3;
+  width:28px; height:28px; border-radius:8px; border:2px solid #fff;
+  background:rgba(0,0,0,.5); box-shadow:0 1px 5px rgba(0,0,0,.6);
+  display:grid; place-items:center; font-size:17px; font-weight:800; }
+body.selecting #grid .card.picked .thumbwrap::after {
+  content:"✓"; background:var(--ok); border-color:var(--ok); color:var(--on-accent); }
+body.selecting #grid .card.picked { outline:3px solid var(--ok); outline-offset:-1px; }
+body.selecting #seenlist .srow { cursor:pointer; }
+body.selecting #seenlist .srow.picked { box-shadow:inset 4px 0 0 var(--ok);
+  background:color-mix(in srgb, var(--ok) 16%, transparent); }
+#selbar { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:55;
+          display:flex; align-items:center; flex-wrap:wrap; justify-content:center; gap:8px;
+          padding:9px 10px 9px 18px; border-radius:999px; max-width:calc(100vw - 24px);
+          background:#05070c; color:#f3ecf7; border:1px solid var(--flamingo);
+          box-shadow:0 8px 28px rgba(0,0,0,.55), 0 0 14px rgba(235,159,239,.25); }
+#selbar[hidden] { display:none; }
+#selcount { font-weight:700; margin-right:6px; white-space:nowrap; }
+#selbar .act { white-space:nowrap; }
+#selbar .act:disabled { opacity:.45; cursor:not-allowed; }
+#selbar .selx { width:30px; height:30px; padding:0; border-radius:50%; cursor:pointer;
+                border:1px solid #3a3f4a; background:transparent; color:#c9c3cf; font-size:14px; }
+#selbar .selx:hover { color:#fff; border-color:var(--flamingo); }
+body.mini-on #selbar { bottom:108px; }
 .mnote { min-height:19px; margin-top:10px; font-size:13px; font-weight:600; color:var(--ok); }
 .mnote.off { color:var(--dim); font-weight:500; }
 .mnote.bad { color:var(--bad); }

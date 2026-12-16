@@ -120,6 +120,7 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/collections/{vid}", s.requireUser(s.apiCollectionsFor))
 	mux.HandleFunc("GET /api/marks/{vid}", s.requireUser(s.apiMarks))
 	mux.HandleFunc("POST /api/collections", s.requireUser(s.apiCreateCollection))
+	mux.HandleFunc("POST /api/collections/add", s.requireUser(s.apiCollectMany))
 	mux.HandleFunc("POST /api/shelve", s.requireUser(s.apiShelve))
 	mux.HandleFunc("POST /api/pin", s.requireUser(s.apiPin))
 	mux.HandleFunc("POST /api/complete", s.requireUser(s.apiComplete))
@@ -423,6 +424,26 @@ func (s *Server) apiCreateCollection(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		return map[string]any{"ok": true, "id": c.ID, "name": c.Name}, nil
+	})(w, r)
+}
+
+// apiCollectMany takes {collection, videos: [ids]}: a selection of
+// videos added to one collection at once.
+func (s *Server) apiCollectMany(w http.ResponseWriter, r *http.Request) {
+	s.withLib(func(ctx context.Context, l *library.Lib, b map[string]any) (any, error) {
+		c, _ := b["collection"].(float64)
+		raw, _ := b["videos"].([]any)
+		var vids []string
+		for _, v := range raw {
+			if id, ok := v.(string); ok && vidRE.MatchString(id) {
+				vids = append(vids, id)
+			}
+		}
+		added, err := l.CollectionAddMany(ctx, int32(c), vids)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true, "added": added, "asked": len(raw)}, nil
 	})(w, r)
 }
 

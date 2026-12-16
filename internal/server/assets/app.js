@@ -776,7 +776,8 @@ $("#foldbar").onclick = () => {
 // back up, without the full card's worth of buttons you are done with.
 function seenRow(v) {
   const el = document.createElement("div");
-  el.className = "srow";
+  el.className = "srow" + (selPicks.has(v.id) ? " picked" : "");
+  el.dataset.vid = v.id;
   el.innerHTML = `<img loading="lazy" src="/thumb/${v.id}" alt="">
                   <span class="t"></span>
                   <span class="d">${v.duration ? fmtDur(v.duration) : ""}</span>`;
@@ -812,7 +813,9 @@ function seenRow(v) {
 function card(v, seq) {
   const el = document.createElement("div");
   el.className = "card" + (v.watched ? " watched" : "")
-                        + (v.unavailable ? " gone" : "");
+                        + (v.unavailable ? " gone" : "")
+                        + (selPicks.has(v.id) ? " picked" : "");
+  el.dataset.vid = v.id;
   // Streamed videos keep their place too, so any video can show a bar.
   const pct = v.watched ? 100 : v.duration && v.progress
               ? Math.min(100, 100 * v.progress / v.duration) : 0;
@@ -1788,6 +1791,7 @@ document.addEventListener("keydown", e => {
   else if ($("#srcmodal").classList.contains("on")) closeSrc();
   else if ($("#modal").classList.contains("on")) closeModal();
   else if (playerFull()) close_();
+  else if (selecting) setSelecting(false);
   else dismissAllJobs();
 });
 
@@ -2277,6 +2281,7 @@ function modalNote(msg, kind = "") {
 }
 async function paintModal() {
   const list = $("#mlist");
+  if (bulk) return paintBulk();
   if (!modalVideo) { list.innerHTML = ""; return; }
   const mine = new Set((await api(`/api/collections/${modalVideo.id}`))
                         .collections.map(c => c.id));
@@ -2319,18 +2324,28 @@ $("#madd").onclick = async () => {
   try {
     const c = await post("/api/collections", {name});
     $("#mnew").value = "";
-    if (modalVideo) await post(`/api/collect/${modalVideo.id}`, {collection: c.id});
+    let added = null;
+    if (bulk) added = await bulkAdd(c);
+    else if (modalVideo) await post(`/api/collect/${modalVideo.id}`, {collection: c.id});
     const d = await api("/api/state?" + params());
     state.collections = d.collections;
     pickerKey = "";                       // force the picker to pick up the new one
     await paintModal();
-    modalNote(modalVideo ? `✓ Made “${c.name}” and added this video to it` : `✓ Made “${c.name}”`);
+    modalNote(bulk ? `✓ Made “${c.name}” and added ${added.added} video${added.added === 1 ? "" : "s"} to it`
+              : modalVideo ? `✓ Made “${c.name}” and added this video to it` : `✓ Made “${c.name}”`);
     refresh();
   } catch (e) { modalNote(e.message, "bad"); }
 };
 $("#mnew").addEventListener("keydown", e => { if (e.key === "Enter") $("#madd").click(); });
 $("#modal").onclick = e => { if (e.target.id === "modal") closeModal(); };
-function closeModal() { $("#modal").classList.remove("on"); modalVideo = null; }
+function closeModal() {
+  $("#modal").classList.remove("on");
+  modalVideo = null;
+  // Once a selection has gone somewhere, selecting is done with.
+  const done = bulk && bulk.added;
+  bulk = null;
+  if (done) setSelecting(false);
+}
 $("#mdone").onclick = () => closeModal();
 
 // Every sheet has a ✕ in its corner too: clicking outside it or pressing
@@ -2345,7 +2360,7 @@ for (const [id, close] of Object.entries({
   $(`#${id} > .box`).prepend(x);
 }
 $("#newcoll").onclick = async () => {
-  modalVideo = null;
+  modalVideo = null; bulk = null;
   $("#mwho").textContent = "Create a new collection";
   $("#mlist").innerHTML = "";
   $("#mnew").value = "";
@@ -2353,6 +2368,110 @@ $("#newcoll").onclick = async () => {
   $("#modal").classList.add("on");
   $("#mnew").focus();
 };
+
+/* ---- selecting several videos ----
+   Select turns a click on a card into picking it (shift-click picks a run);
+   the bar at the foot then adds every pick to a collection at once. Picks
+   stay while you search and switch views, so one selection can gather
+   videos from several places. */
+const selPicks = new Set();
+let selecting = false, lastPick = null;
+// The sheet in bulk mode: {ids, added} while adding a selection.
+let bulk = null;
+function setSelecting(on) {
+  selecting = on;
+  if (!on) { selPicks.clear(); lastPick = null; }
+  document.body.classList.toggle("selecting", on);
+  $("#selbtn").setAttribute("aria-pressed", String(on));
+  $("#selbtn").textContent = on ? "☑ Selecting" : "☐ Select";
+  paintPicks();
+}
+function paintPicks() {
+  for (const c of document.querySelectorAll("#grid [data-vid], #seenlist [data-vid]"))
+    c.classList.toggle("picked", selPicks.has(c.dataset.vid));
+  $("#selbar").hidden = !selecting;
+  const n = selPicks.size;
+  $("#selcount").textContent = n ? `${n} selected` : "Click videos to select them";
+  $("#seladd").disabled = $("#selnone").disabled = !n;
+}
+$("#selbtn").onclick = () => setSelecting(!selecting);
+$("#selquit").onclick = () => setSelecting(false);
+$("#selnone").onclick = () => { selPicks.clear(); lastPick = null; paintPicks(); };
+$("#selall").onclick = () => {
+  for (const v of state.videos) if (!v.unavailable) selPicks.add(v.id);
+  paintPicks();
+};
+// While selecting, a click anywhere on a card picks it instead of playing.
+function pickClick(e) {
+  if (!selecting) return;
+  const c = e.target.closest("[data-vid]");
+  if (!c) return;
+  e.preventDefault(); e.stopPropagation();
+  const id = c.dataset.vid;
+  const order = [...document.querySelectorAll("#grid [data-vid], #seenlist [data-vid]")]
+    .map(x => x.dataset.vid);
+  if (e.shiftKey && lastPick && order.includes(lastPick)) {
+    const [a, b] = [order.indexOf(lastPick), order.indexOf(id)].sort((x, y) => x - y);
+    for (const x of order.slice(a, b + 1)) selPicks.add(x);
+  } else if (selPicks.has(id)) selPicks.delete(id);
+  else selPicks.add(id);
+  lastPick = id;
+  paintPicks();
+}
+$("#grid").addEventListener("click", pickClick, true);
+$("#seenlist").addEventListener("click", pickClick, true);
+
+$("#seladd").onclick = async () => {
+  if (!selPicks.size) return;
+  modalVideo = null;
+  bulk = {ids: [...selPicks], added: 0};
+  const n = bulk.ids.length;
+  $("#mwho").textContent = `${n} selected video${n === 1 ? "" : "s"} — pick where they go`;
+  $("#mnew").value = "";
+  modalNote("");
+  await paintModal();
+  $("#modal").classList.add("on");
+};
+// Each collection a row to press: the whole selection goes in.
+function paintBulk() {
+  const list = $("#mlist");
+  list.innerHTML = state.collections.length ? "" :
+    '<div class="sub">No collections yet — make one below.</div>';
+  for (const c of state.collections) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "mrow bulk";
+    b.innerHTML = '<span class="mbox plus" aria-hidden="true"></span>' +
+                  '<span class="mname"></span><span class="mcount"></span>';
+    b.querySelector(".mname").textContent = c.name;
+    const count = () => b.querySelector(".mcount").textContent =
+      `${c.total} video${c.total === 1 ? "" : "s"}`;
+    count();
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        await bulkAdd(c);
+        count();
+        b.classList.add("in", "flash");
+        refresh();
+      } catch (e) { modalNote(e.message, "bad"); }
+      b.disabled = false;
+    };
+    list.appendChild(b);
+  }
+}
+// Adds the selection to a collection, and says how it went.
+async function bulkAdd(c) {
+  const r = await post("/api/collections/add", {collection: c.id, videos: bulk.ids});
+  bulk.added += r.added;
+  c.total += r.added;
+  const had = bulk.ids.length - r.added;
+  modalNote(!r.added
+    ? `${had === 1 ? "It was" : `All ${had} were`} already in “${c.name}”`
+    : `✓ Added ${r.added} video${r.added === 1 ? "" : "s"} to “${c.name}”` +
+      (had ? ` · ${had} ${had === 1 ? "was" : "were"} already in it` : ""), r.added ? "" : "off");
+  return r;
+}
 
 /* ---- track a channel or playlist ---- */
 // The job this page is waiting on, so a source that finishes cataloguing can

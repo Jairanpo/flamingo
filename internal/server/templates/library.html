@@ -42,6 +42,8 @@
             title="Show what is hidden — private or deleted entries, and anything you hid">Hidden</button>
   </div>
   <button class="chip" id="newcoll" title="New collection">＋ collection</button>
+  <button class="chip" id="selbtn" aria-pressed="false"
+          title="Pick several videos, then add them all to a collection at once">☐ Select</button>
   <button class="chip" id="dlcfg" title="Where this computer keeps its downloads">⬇ folders</button>
   <div class="stats" id="stats"></div>
 </div>
@@ -97,6 +99,14 @@
 </div>
 
 <div id="jobs"></div>
+
+<div id="selbar" hidden role="toolbar" aria-label="Selected videos">
+  <span id="selcount"></span>
+  <button class="act" id="selall" title="Select every video in this view">Select all</button>
+  <button class="act" id="selnone">Clear</button>
+  <button class="act get" id="seladd">＋ Add to collection</button>
+  <button type="button" class="selx" id="selquit" title="Stop selecting (Esc)" aria-label="Stop selecting">✕</button>
+</div>
 
 <div id="modal" class="sheet"><div class="box">
   <h3>Add to collection</h3>

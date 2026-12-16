@@ -177,6 +177,44 @@ func (l *Lib) CollectionAdd(ctx context.Context, id int32, vid string) error {
 	})
 }
 
+// MaxCollectMany caps one bulk add.
+const MaxCollectMany = 500
+
+// CollectionAddMany adds several videos at once, after what the collection
+// already holds and in the order given. Ones already in it, or unknown,
+// are skipped; added is how many went in.
+func (l *Lib) CollectionAddMany(ctx context.Context, id int32, vids []string) (added int, err error) {
+	seen := map[string]bool{}
+	var list []string
+	for _, v := range vids {
+		if !seen[v] {
+			seen[v] = true
+			list = append(list, v)
+		}
+	}
+	if len(list) == 0 {
+		return 0, badInput("no videos to add")
+	}
+	if len(list) > MaxCollectMany {
+		return 0, badInput(fmt.Sprintf("%d videos at most at once", MaxCollectMany))
+	}
+	err = pgx.BeginFunc(ctx, l.Pool, func(tx pgx.Tx) error {
+		if err := l.ownCollection(ctx, tx, id); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `
+			INSERT INTO collection_videos (coll_id, vid_id, covi_rank)
+			SELECT $1, v.vid_id,
+			       (SELECT COALESCE(max(covi_rank), -1) FROM collection_videos WHERE coll_id = $1) + x.n
+			  FROM unnest($2::text[]) WITH ORDINALITY AS x(id, n)
+			  JOIN videos v ON v.vid_id = x.id
+			ON CONFLICT DO NOTHING`, id, list)
+		added = int(tag.RowsAffected())
+		return err
+	})
+	return added, err
+}
+
 func (l *Lib) CollectionRemove(ctx context.Context, id int32, vid string) error {
 	return pgx.BeginFunc(ctx, l.Pool, func(tx pgx.Tx) error {
 		if err := l.ownCollection(ctx, tx, id); err != nil {

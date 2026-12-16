@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -333,4 +334,28 @@ func TestTopicView(t *testing.T) {
 	pool.Exec(ctx, `UPDATE user_channels SET usch_shelved = true WHERE user_id = $1`, ana.ID)
 	pool.Exec(ctx, `UPDATE user_playlists SET uspl_shelved = true WHERE user_id = $1`, ana.ID)
 	eq(t, "shelved left out", len(ids(a.state("topic=Drawing"))), 0)
+}
+
+// A selection of videos goes into a collection at once, in the order
+// picked, after what it already held; repeats and strangers are skipped.
+func TestCollectMany(t *testing.T) {
+	ts, pool, s := testServer(t)
+	ctx := context.Background()
+	seed(t, pool)
+	s.auth.CreateUser(ctx, "ana", "", "secret-pass", false)
+	s.auth.CreateUser(ctx, "bob", "", "secret-pass", false)
+	a, b := signIn(t, ts.URL, "ana"), signIn(t, ts.URL, "bob")
+	_, st := a.do("POST", "/api/collections", map[string]any{"name": "Faces"})
+	id := st["id"]
+	a.do("POST", "/api/collect/"+tV2, map[string]any{"collection": id})
+
+	code, st := a.do("POST", "/api/collections/add", map[string]any{"collection": id,
+		"videos": []any{tV3, tV2, tV1, tV3, "nope"}})
+	eq(t, "added", []any{code, st["added"]}, []any{200, 2.0})
+	eq(t, "order", ids(a.state("collection="+strconv.Itoa(int(id.(float64))))), []string{tV2, tV3, tV1})
+
+	code, _ = b.do("POST", "/api/collections/add", map[string]any{"collection": id, "videos": []any{tV1}})
+	eq(t, "not bob's", code, http.StatusBadRequest)
+	code, _ = a.do("POST", "/api/collections/add", map[string]any{"collection": id, "videos": []any{}})
+	eq(t, "nothing to add", code, http.StatusBadRequest)
 }
