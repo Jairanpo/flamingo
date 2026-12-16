@@ -36,6 +36,7 @@ type Stream struct {
 	Audio       Track
 	Videos      map[int]Track
 	Default     int
+	Captions    []Caption
 }
 
 // ErrNoStream means the video exists but offers nothing the page can play.
@@ -135,7 +136,16 @@ func (r Runner) Stream(ctx context.Context, vid string, maxHeight int) (*Stream,
 		}
 		return nil, fmt.Errorf("yt-dlp %s: %s", vid, msg)
 	}
-	return pickStream(lines[0], maxHeight)
+	st, err := pickStream(lines[0], maxHeight)
+	if err != nil {
+		return nil, err
+	}
+	langs := r.CaptionLangs
+	if langs == nil {
+		langs = []string{"en", "es"}
+	}
+	st.Captions = captions(lines[0], langs)
+	return st, nil
 }
 
 type format struct {

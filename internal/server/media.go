@@ -37,6 +37,7 @@ func (s *Server) routesMedia(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/stream/{vid}", s.requireUser(s.apiStream))
 	mux.HandleFunc("GET /stream/{vid}/audio", s.requireUser(s.stream))
 	mux.HandleFunc("GET /stream/{vid}/video/{height}", s.requireUser(s.stream))
+	mux.HandleFunc("GET /stream/{vid}/captions/{key}", s.requireUser(s.streamCaptions))
 }
 
 // --- thumbnails ---------------------------------------------------------
@@ -242,10 +243,65 @@ func (s *Server) apiStream(w http.ResponseWriter, r *http.Request) {
 	if chs == nil {
 		chs = []ytdlp.Chapter{}
 	}
+	caps := make([]map[string]string, 0, len(st.Captions))
+	for _, c := range st.Captions {
+		caps = append(caps, map[string]string{"key": c.Key, "lang": c.Lang, "label": c.Label})
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"duration": st.Duration, "chapters": chs, "videos": videos,
-		"default": st.Default, "audio": st.Audio.Mime,
+		"default": st.Default, "audio": st.Audio.Mime, "captions": caps,
 	})
+}
+
+// streamCaptions relays one set of a streamed video's captions (WebVTT),
+// so the page's CC menu never reaches out to YouTube itself.
+func (s *Server) streamCaptions(w http.ResponseWriter, r *http.Request) {
+	vid, key := r.PathValue("vid"), r.PathValue("key")
+	if !vidRE.MatchString(vid) {
+		fail(w, http.StatusBadRequest, "bad id")
+		return
+	}
+	for _, fresh := range []bool{false, true} {
+		st, err := s.streams.get(r.Context(), vid, fresh)
+		if err != nil {
+			fail(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		var url string
+		for _, c := range st.Captions {
+			if c.Key == key {
+				url = c.URL
+			}
+		}
+		if url == "" {
+			fail(w, http.StatusNotFound, "no such captions")
+			return
+		}
+		req, err := http.NewRequestWithContext(r.Context(), "GET", url, nil)
+		if err != nil {
+			fail(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		req.Header.Set("User-Agent", browserUA)
+		resp, err := s.relay.Do(req)
+		if err != nil {
+			fail(w, http.StatusBadGateway, "could not reach YouTube")
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusForbidden && !fresh {
+			continue // an expired signature: resolve again once
+		}
+		if err != nil || resp.StatusCode != http.StatusOK {
+			fail(w, http.StatusBadGateway, fmt.Sprintf("YouTube answered %d", resp.StatusCode))
+			return
+		}
+		w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+		_, _ = w.Write(body)
+		return
+	}
 }
 
 // stream relays one byte range of /stream/<id>/audio or

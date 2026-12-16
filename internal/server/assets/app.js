@@ -1483,6 +1483,7 @@ async function startStream(v, vid, paused = false, audioOnly = false) {
   streamStatus("Finding the stream…");
   const meta = await api(`/api/stream/${v.id}`);
   if (audioOnly) return startAudioStream(me, v, vid, meta, paused);
+  if (me.alive) attachStreamCaptions(v.id, vid, meta.captions || []);
   // Above 1080p the picture is AV1, which some browsers cannot decode;
   // those heights are simply not offered.
   const heights = Object.keys(meta.videos).map(Number).sort((a, b) => a - b)
@@ -1777,6 +1778,19 @@ async function attachSubs(id, vid) {
     t.src = localURL(`/subs/${id}/${encodeURIComponent(lang)}`);
     vid.appendChild(t);
   });
+  for (const track of vid.textTracks) track.mode = "disabled";
+}
+
+// A stream's captions come through the server, like its picture. Same rule
+// as downloaded subtitles: in the CC menu, off until picked.
+function attachStreamCaptions(id, vid, caps) {
+  vid.querySelectorAll("track").forEach(t => t.remove());
+  for (const c of caps) {
+    const t = document.createElement("track");
+    t.kind = "subtitles"; t.label = c.label; t.srclang = c.lang;
+    t.src = `/stream/${id}/captions/${encodeURIComponent(c.key)}`;
+    vid.appendChild(t);
+  }
   for (const track of vid.textTracks) track.mode = "disabled";
 }
 

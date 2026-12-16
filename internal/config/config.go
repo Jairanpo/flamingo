@@ -52,6 +52,9 @@ type Ytdlp struct {
 	// only for videos YouTube shows to signed-in viewers alone (members-
 	// only, age-restricted). Empty, or the file missing: none.
 	CookiesFile string `mapstructure:"cookies_file"`
+	// CaptionLangs: besides the creator's own captions and YouTube's in
+	// the language spoken, streams offer YouTube's translation into these.
+	CaptionLangs []string `mapstructure:"caption_langs"`
 	// StreamMaxHeight is the quality a stream starts at; the player can
 	// switch to any other on offer.
 	StreamMaxHeight int `mapstructure:"stream_max_height"`

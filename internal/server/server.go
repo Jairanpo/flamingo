@@ -44,7 +44,8 @@ type Server struct {
 }
 
 func New(cfg *config.Server, pool *pgxpool.Pool, mig *db.Migrator, log *slog.Logger) *Server {
-	yt := ytdlp.Runner{Path: cfg.Ytdlp.Path, ExtraArgs: cfg.Ytdlp.ExtraArgs, Cookies: cfg.Ytdlp.CookiesFile}
+	yt := ytdlp.Runner{Path: cfg.Ytdlp.Path, ExtraArgs: cfg.Ytdlp.ExtraArgs, Cookies: cfg.Ytdlp.CookiesFile,
+		CaptionLangs: cfg.Ytdlp.CaptionLangs}
 	cat := &catalog.Catalog{Pool: pool, YT: yt}
 	relay := &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,

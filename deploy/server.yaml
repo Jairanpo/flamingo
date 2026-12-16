@@ -27,3 +27,6 @@ ytdlp:
   # Your YouTube sign-in (scripts/youtube-cookies.sh), used only for videos
   # YouTube shows to signed-in viewers alone: members-only, age-restricted.
   cookies_file: /etc/flamingo/cookies/youtube.txt
+  # Streams offer the creator's captions, YouTube's in the language spoken,
+  # and YouTube's translation into these.
+  caption_langs: [en, es]

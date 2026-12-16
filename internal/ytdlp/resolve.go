@@ -17,6 +17,9 @@ type Runner struct {
 	// Cookies is a cookies.txt of the person's YouTube sign-in, used only
 	// for videos YouTube refuses to signed-out viewers (see cookies.go).
 	Cookies string
+	// CaptionLangs: the languages YouTube's machine-translated captions
+	// are offered in when streaming (nil: English and Spanish).
+	CaptionLangs []string
 }
 
 // Owner is the channel behind a playlist or channel URL.
