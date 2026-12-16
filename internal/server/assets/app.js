@@ -272,6 +272,31 @@ function paintSide(sources, colls) {
     tree.append(box);
   }
 
+  // Collections you are still working through: second only to Focus,
+  // open, each with how far along it is. None to finish: no section at all.
+  const collDone = c => c.total > 0 && c.seen >= c.total;
+  const pending = colls.filter(c => c.total > 0 && !collDone(c) && hit(c.name));
+  if (pending.length) {
+    const box = el("section", "scoll");
+    const h = el("div", "schead");
+    h.append(el("span", "nm", "✦ Collections"), el("span", "ct", `${pending.length} to finish`));
+    box.append(h);
+    for (const c of pending) {
+      const pct = Math.round(100 * c.seen / c.total);
+      const b = el("button", "sfitem" + (activeId() === "c:" + c.id ? " on" : ""));
+      const top = el("span", "fl");
+      top.append(el("span", "nm", c.name), el("span", "ct", `${c.seen}/${c.total}`));
+      const bar = el("span", "fbar"), fill = el("i");
+      fill.style.width = `${pct}%`;
+      bar.append(fill);
+      b.append(top, bar);
+      b.title = `${c.name} — ${c.seen} of ${c.total} watched (${pct}%)`;
+      b.onclick = () => pick("c:" + c.id);
+      box.append(b);
+    }
+    tree.append(box);
+  }
+
   // Backlog: everything tracked that is waiting its turn.
   const waiting = sources.filter(s => !s.shelved && !s.pinned && !s.completed);
   const back = el("section", "sback");
@@ -344,9 +369,12 @@ function paintSide(sources, colls) {
       tree.append(r);
     }
 
-  const cs = colls.filter(c => hit(c.name));
-  if (cs.length && fold("collections", "Collections", colls.length, 0))
-    for (const c of cs) tree.append(row(c.name, "c:" + c.id, c, 1));
+  // The rest of the collections, finished or still empty, stay reachable
+  // down here.
+  const rest = colls.filter(c => !pending.includes(c) && hit(c.name));
+  if (rest.length && fold("collections", pending.length ? "Other collections" : "Collections", rest.length, 0))
+    for (const c of rest)
+      tree.append(row(`${collDone(c) ? "✓ " : ""}${c.name}`, "c:" + c.id, c, 1));
   const shelved = sources.filter(s => s.shelved && hit(s.name, s.creator));
   if (shelved.length && fold("shelved", "Shelved", shelved.length, 0))
     for (const s of shelved)

@@ -126,6 +126,18 @@ main { padding:20px; flex:1; min-width:0; }
 #side .fbar i { display:block; height:100%; background:var(--blush); }
 #side .sfitem.done .ct { color:var(--ok); }
 #side .sfitem.done .fbar i { background:var(--ok); }
+/* Collections you built and have yet to finish: right under Focus, in
+   flamingo pink. */
+#side .scoll { --accent:var(--flamingo);
+  display:flex; flex-direction:column; gap:4px; padding:10px; margin-bottom:14px;
+  border-radius:12px; border:1px solid color-mix(in srgb, var(--flamingo) 55%, transparent);
+  background:linear-gradient(180deg, color-mix(in srgb, var(--flamingo) 13%, transparent), var(--panel) 60%); }
+#side .schead { display:flex; align-items:center; gap:8px; padding:2px 4px 6px; color:var(--flamingo); }
+#side .schead .nm { flex:1; font-family:"Outfit",sans-serif; font-weight:700; font-size:15px; }
+#side .schead .ct { font-size:11.5px; font-weight:600; color:var(--dim); }
+#side .scoll .sfitem:hover { background:color-mix(in srgb, var(--flamingo) 10%, transparent); }
+#side .scoll .sfitem.on { background:color-mix(in srgb, var(--flamingo) 18%, transparent); }
+#side .scoll .fbar i { background:var(--flamingo); }
 /* The backlog waits on a cool shelf. */
 #side .sback { display:flex; flex-direction:column; padding:8px 4px; margin-bottom:10px;
   border-radius:12px; background:var(--cool-lo); border:1px solid var(--cool-edge); }
