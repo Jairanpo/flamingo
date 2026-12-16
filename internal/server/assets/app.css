@@ -20,6 +20,10 @@
   --blush:#c3e6b4; --slate:#273b2f; --slate-lo:rgba(96,140,108,.20);
   --slate-hi:#30483a; --ok:#7fd4a8; --bad:#ff8a9a; --shadow:0 1px 3px rgba(0,0,0,.5);
   --clickup:#a99cff; --on-clickup:#1b1640;
+  /* The room's own colours, under names paper cards do not redefine, so a
+     card can go back to the room (a watched card does). */
+  --room-panel:#16231c; --room-well:#1c2b23; --room-edge:#34483b; --room-ink:#ebe1ca;
+  --room-dim:#a9b09b; --room-ok:#7fd4a8;
   --flamingo:#EB9FEF; --on-flamingo:#101a15;
   /* The paper, toned down from #f4ecd8 so a page full of cards stays calm. */
   --paper:#e8ddc5; --paper-hi:#f1e8d4; --paper-well:#dcd0b4; --paper-edge:#cbb994;
@@ -182,14 +186,23 @@ main { padding:20px; flex:1; min-width:0; }
 .flag { position:absolute; left:6px; top:6px; background:rgba(0,0,0,.72);
         color:#fff; font-size:11px; padding:2px 7px; border-radius:4px; }
 .flag.have { background:var(--blush); color:var(--on-accent); }
-/* Watched: the picture goes grey and dark, the card's words step back, so
-   the green tick is the first thing you see. */
-.card.watched .thumbwrap img { filter:grayscale(1) brightness(.45); opacity:1; }
+/* Watched: the card leaves the cream paper and sinks into the dark room,
+   its picture grey, its words dim, so the green tick is what you see. */
+.card.watched { --panel:var(--room-panel); --well:var(--room-well); --edge:var(--room-edge);
+  --ink:var(--room-dim); --dim:color-mix(in srgb, var(--room-dim) 65%, var(--room-panel));
+  --ok:var(--room-ok); --accent:var(--room-ok); --on-accent:var(--room-panel);
+  --slate:var(--room-edge); --slate-lo:transparent; --blush:var(--room-dim);
+  color-scheme:dark; color:var(--ink);
+  background:color-mix(in srgb, var(--room-panel) 55%, transparent);
+  border-color:color-mix(in srgb, var(--room-ok) 30%, var(--room-edge));
+  box-shadow:none; }
+.card.watched .thumbwrap img { filter:grayscale(1) brightness(.4); opacity:1; }
 .card.watched .thumbwrap::before { content:""; position:absolute; inset:0; z-index:1;
-  background:color-mix(in srgb, var(--bg) 35%, transparent); pointer-events:none; }
-.card.watched .meta { opacity:.6; }
-.card.watched { border-color:color-mix(in srgb, var(--ok) 45%, var(--edge)); }
-.card.watched:hover .meta { opacity:1; }
+  background:rgba(8,14,11,.35); pointer-events:none; }
+.card.watched .meta { opacity:.8; }
+.card.watched .act { opacity:.6; }
+.card.watched:hover .meta, .card.watched:hover .act { opacity:1; }
+.card.watched:hover { --ink:var(--room-ink); }
 .card.gone .thumbwrap { background:repeating-linear-gradient(45deg,
     #161b25, #161b25 8px, #1e232e 8px, #1e232e 16px); cursor:default; }
 .card.gone .thumbwrap img, .card.gone .title { opacity:.5; }
