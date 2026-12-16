@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Jairanpo/flamingo/internal/clickup"
+	"github.com/Jairanpo/flamingo/internal/library"
 	"github.com/Jairanpo/flamingo/internal/secret"
 )
 
@@ -166,6 +167,36 @@ func TestClickupAPI(t *testing.T) {
 	code, _ = a.do("PUT", "/api/clickup/task", map[string]any{"source": tChan, "tags": "x"})
 	eq(t, "no task to tag", code, http.StatusConflict)
 
+	// A collection gets a task too: named after it, its link opening it.
+	_, st = a.do("POST", "/api/collections", map[string]any{"name": "Mixed"})
+	coll := library.CollSource(int32(st["id"].(float64)))
+	collLink := "https://flamingo.example/?collection=" + strings.TrimPrefix(coll, library.CollPrefix)
+	a.do("POST", "/api/collect/"+tV1, map[string]any{"collection": st["id"]})
+	_, st = a.do("GET", "/api/clickup/for?video="+tV1+"&source="+coll, nil)
+	eq(t, "for, from the collection", []any{st["source"].(map[string]any)["id"], st["source"].(map[string]any)["kind"], st["task"]},
+		[]any{coll, "collection", nil})
+	_, st = a.do("GET", "/api/clickup/for?video="+tV1, nil)
+	eq(t, "for, its channel first", st["source"].(map[string]any)["id"], tChan)
+	code, st = a.do("GET", "/api/clickup/setup?source="+coll, nil)
+	eq(t, "collection setup", []any{code, st["name"], st["link"]}, []any{200, "Mixed", collLink})
+	code, st = a.do("POST", "/api/clickup/task", map[string]any{"source": coll, "list": "l2"})
+	eq(t, "collection task", []any{code, st["error"]}, []any{200, nil})
+	eq(t, "collection task sent", []any{last()["name"], last()["description"]}, []any{"Mixed", collLink})
+	task = nil
+	for _, c := range a.state("")["collections"].([]any) {
+		if m := c.(map[string]any); library.CollSource(int32(m["id"].(float64))) == coll {
+			task = m["task"]
+		}
+	}
+	eq(t, "state shows the collection's task", task != nil, true)
+	_, st = a.do("GET", "/api/clickup/for?video="+tV1, nil)
+	eq(t, "for, the collection with a task", st["source"].(map[string]any)["id"], coll)
+	var bobs int32
+	pool.QueryRow(ctx, `INSERT INTO collections (user_id, coll_name) SELECT user_id, 'Bob''s' FROM users
+		WHERE user_name = 'bob' RETURNING coll_id`).Scan(&bobs)
+	code, _ = a.do("GET", "/api/clickup/setup?source="+library.CollSource(bobs), nil)
+	eq(t, "someone else's collection", code, http.StatusNotFound)
+
 	// Disconnecting keeps the tasks, for when it is connected again.
 	code, _ = a.do("DELETE", "/api/clickup/account", nil)
 	eq(t, "disconnect", code, 200)
@@ -173,5 +204,5 @@ func TestClickupAPI(t *testing.T) {
 	eq(t, "account gone", st["connected"], false)
 	var n int
 	pool.QueryRow(ctx, `SELECT count(*) FROM clickup_source_tasks`).Scan(&n)
-	eq(t, "tasks kept", n, 1)
+	eq(t, "tasks kept", n, 2)
 }

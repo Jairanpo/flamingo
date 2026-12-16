@@ -312,3 +312,25 @@ func jsonNum(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
+
+// A topic is a view of its own: every creator on it at once, and a search
+// there looks through all of them.
+func TestTopicView(t *testing.T) {
+	ts, pool, s := testServer(t)
+	ctx := context.Background()
+	seed(t, pool)
+	ana, _ := s.auth.CreateUser(ctx, "ana", "", "secret-pass", false)
+	pool.Exec(ctx, `INSERT INTO user_channels (user_id, chan_id) VALUES ($1, $2)`, ana.ID, tChan)
+	pool.Exec(ctx, `INSERT INTO user_playlists (user_id, play_id) VALUES ($1, $2)`, ana.ID, tPl)
+	a := signIn(t, ts.URL, "ana")
+	code, _ := a.do("POST", "/api/topic", map[string]any{"creator": tChan, "topic": "Drawing"})
+	eq(t, "topic set", code, 200)
+
+	eq(t, "the whole topic", len(ids(a.state("topic=drawing"))), 3)
+	eq(t, "searched in it", ids(a.state("topic=Drawing&q=two")), []string{tV2})
+	eq(t, "another topic", len(ids(a.state("topic=Music"))), 0)
+	// Shelved sources stay out of it, as they do out of Everything.
+	pool.Exec(ctx, `UPDATE user_channels SET usch_shelved = true WHERE user_id = $1`, ana.ID)
+	pool.Exec(ctx, `UPDATE user_playlists SET uspl_shelved = true WHERE user_id = $1`, ana.ID)
+	eq(t, "shelved left out", len(ids(a.state("topic=Drawing"))), 0)
+}

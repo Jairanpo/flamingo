@@ -296,7 +296,13 @@ func (s *Server) apiClickupTask(w http.ResponseWriter, r *http.Request) {
 	if len(name) > 500 {
 		name = name[:500]
 	}
-	task, err := s.clickup.CreateTask(r.Context(), a, list.ID, name, src.YouTubeURL(chanID))
+	// No one YouTube page for it (a collection, a made playlist without a
+	// site): the description leads back to Flamingo instead.
+	desc := src.YouTubeURL(chanID)
+	if desc == "" {
+		desc = s.flamingoLink(src.ID)
+	}
+	task, err := s.clickup.CreateTask(r.Context(), a, list.ID, name, desc)
 	if err != nil {
 		s.clickupFail(w, err)
 		return
@@ -332,7 +338,11 @@ func (s *Server) apiClickupTask(w http.ResponseWriter, r *http.Request) {
 // field holds, so ClickUp leads back here rather than to YouTube. (The
 // YouTube link stays in the task's description, for reference.)
 func (s *Server) flamingoLink(source string) string {
-	return strings.TrimRight(s.cfg.PublicURL, "/") + "/?" + url.Values{"source": {source}}.Encode()
+	q := url.Values{"source": {source}}
+	if c, ok := strings.CutPrefix(source, library.CollPrefix); ok {
+		q = url.Values{"collection": {c}}
+	}
+	return strings.TrimRight(s.cfg.PublicURL, "/") + "/?" + q.Encode()
 }
 
 // writeLink puts the source's Flamingo link in one of the task's URL

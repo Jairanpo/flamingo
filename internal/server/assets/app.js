@@ -1,4 +1,4 @@
-const state = { q:"", source:"", collection:"", have:null, starred:false,
+const state = { q:"", source:"", collection:"", topic:"", have:null, starred:false,
                 unwatched:false, hidden:false, videos:[], ordered:false, sources:[],
                 collections:[], sort:"default",
                 all:false, pins:[], maxPins:5 };
@@ -96,6 +96,7 @@ function params() {
   if (state.q) p.set("q", state.q);
   if (state.source) p.set("source", state.source);
   if (state.collection) p.set("collection", state.collection);
+  if (state.topic) p.set("topic", state.topic);
   if (state.have !== null) p.set("have", state.have ? "1" : "0");
   if (state.starred) p.set("starred", "1");
   if (state.unwatched) p.set("unwatched", "1");
@@ -174,10 +175,11 @@ const NO_TOPIC = "No topic";
 function buildPicker(sources, colls) {
   const known = state.source ? sources.some(s => s.id === state.source)
               : state.collection ? colls.some(c => String(c.id) === String(state.collection))
+              : state.topic ? sources.some(s => s.topic === state.topic)
               : true;
   if (!known) {
-    // A URL naming a source that has since been forgotten: back to Everything.
-    state.source = state.collection = "";
+    // A URL naming a source (or topic) that has since gone: back to Everything.
+    state.source = state.collection = state.topic = "";
     refresh();
     return;
   }
@@ -310,6 +312,9 @@ function paintSide(sources, colls) {
     if (!shown.length) continue;
     const depth = flat ? 0 : 1;
     if (!flat && !fold("t:" + t, t, all.length, 0)) continue;
+    // A topic opens as one view too: every creator on it, searched at once.
+    if (!flat && t !== NO_TOPIC)
+      out.append(row(`◈ All of ${t}`, "topic:" + t, {}, depth));
     for (const c of shown) {
       const chan = c.items.find(s => s.kind === "channel");
       const edit = el("button", "tbtn", "⋯");
@@ -354,11 +359,13 @@ function paintSide(sources, colls) {
 
 const activeId = () => state.source ? "s:" + state.source
                      : state.collection ? "c:" + state.collection
+                     : state.topic ? "topic:" + state.topic
                      : state.all && state.pins.length ? "all" : "";
 
 function pick(id) {
   state.source     = id.startsWith("s:") ? id.slice(2) : "";
   state.collection = id.startsWith("c:") ? id.slice(2) : "";
+  state.topic      = id.startsWith("topic:") ? id.slice(6) : "";
   state.all        = id === "all";
   document.body.classList.remove("side-on");          // phone: get out of the way
   shuffleSeed = newSeed();
@@ -417,6 +424,10 @@ function paintWho(sources, colls) {
     text = glyph(src) + " " + (src.creator || src.name);
   else if (state.collection)
     text = "yours";
+  else if (state.topic) {
+    const n = new Set(sources.filter(s => s.topic === state.topic && !s.shelved).map(s => s.group)).size;
+    text = `◈ topic · ${n} creator${n === 1 ? "" : "s"}`;
+  }
   const handle = src && src.handle;
   if (handle) text += ` · ${handle} — more →`;
   el.textContent = text;
@@ -555,7 +566,7 @@ function render(vs) {
   if (!vs.length) {
     empty.textContent = state.hidden
       ? "Nothing is hidden."
-      : state.q || state.source || state.collection || state.have !== null
+      : state.q || state.source || state.collection || state.topic || state.have !== null
       ? "Nothing matches those filters."
       : "Catalog is empty — press ＋ source above, or run  yt add @channel.";
     return;
@@ -595,7 +606,7 @@ const LEVELS = [
   "Four things on your desk — finishing one will help the others.",
   "Five things on your desk — that's the limit. Finish one before adding more.",
 ];
-const isHome = () => !state.source && !state.collection && !state.q && !state.all
+const isHome = () => !state.source && !state.collection && !state.topic && !state.q && !state.all
   && state.have === null && !state.starred && !state.unwatched && !state.hidden
   && state.pins.length > 0;
 
@@ -689,6 +700,7 @@ function paintCont() {
 // The bar over the videos: what you are looking at and what you can do
 // with it. Home has its own dashboard instead.
 function paintViewbar() {
+  paintSearchScope();
   const bar = $("#viewbar");
   bar.hidden = isHome();
   if (bar.hidden) return;
@@ -696,16 +708,26 @@ function paintViewbar() {
   const coll = !src && state.collection &&
     state.collections.find(c => String(c.id) === String(state.collection));
   $("#vbname").textContent = src ? `${glyph(src)} ${src.name}`
-                           : coll ? `✦ ${coll.name}` : "Everything";
+                           : coll ? `✦ ${coll.name}`
+                           : state.topic ? `◈ ${state.topic}` : "Everything";
   // A playlist's Flamingo name can differ from YouTube's; hovering tells.
   $("#vbname").title = src && src.youtube && src.youtube !== src.name
     ? `On YouTube: ${src.youtube}` : "";
-  paintVbTask(src);
+  // A collection is tracked like a source, under its own task.
+  paintVbTask(src || (coll && {...coll, id: collSource()}));
   const rn = $("#renamed");
   rn.hidden = !(src && src.renamed);
   if (rn.hidden) return;
   $("#rnnew").textContent = `“${src.youtube}”`;
   $("#rnkeep").textContent = `Keep “${src.name}”`;
+}
+// The search box says what it looks through: the open view, when one is.
+function paintSearchScope() {
+  const src = state.source && state.sources.find(s => s.id === state.source);
+  const coll = state.collection &&
+    state.collections.find(c => String(c.id) === String(state.collection));
+  const where = src ? src.name : coll ? coll.name : state.topic;
+  $("#q").placeholder = where ? `Search in ${where}…` : "Search titles and descriptions…";
 }
 // YouTube renamed a playlist: take its new name, or keep yours. Asked once
 // per rename either way.
@@ -1085,7 +1107,7 @@ function clickupMount(v, from) {
   el.hidden = true;
   el.innerHTML = '<a id="cuopen" class="cubtn" target="_blank" rel="noopener"></a>' +
                  '<button id="cubtn" class="cubtn"></button><span id="cuwhat"></span>';
-  el.dataset.source = from || state.source || "";
+  el.dataset.source = from || state.source || collSource() || "";
   $("#psub").after(el);
   $("#cubtn").onclick = clickupClick;
   // Which source and task this video's time goes to: the server decides.
@@ -2196,7 +2218,9 @@ $("#cutaskform").onsubmit = async e => {
                                         body: JSON.stringify({source, tags, link_field})})
       : await post("/api/clickup/task", {source, tags, link_field, list: $("#culist").value,
                                          name: $("#cuname").value.trim()});
-    const src = state.sources.find(s => s.id === source);
+    const src = source.startsWith("COLL:")
+      ? state.collections.find(c => `COLL:${c.id}` === source)
+      : state.sources.find(s => s.id === source);
     if (src) src.task = {id: r.task.id, name: r.task.name, url: r.task.url};
     paintViewbar();
     if (done) done(r.task);
@@ -2228,8 +2252,11 @@ function paintVbTask(src) {
 }
 $("#cunew").onclick = () => {
   if (!cuReady) return openAccount();
-  if (state.source) openCuTask(state.source);
+  const id = state.source || collSource();
+  if (id) openCuTask(id);
 };
+// The open collection's id as ClickUp tasks know it ("" when none is open).
+function collSource() { return state.collection ? `COLL:${state.collection}` : ""; }
 
 /* ---- collection modal ---- */
 let modalVideo = null;
@@ -2237,50 +2264,92 @@ async function openModal(v) {
   modalVideo = v;
   $("#mwho").textContent = v.title;
   $("#mnew").value = "";
+  modalNote("");
   await paintModal();
   $("#modal").classList.add("on");
   $("#mnew").focus();
 }
+// What the last tick did, said under the list: "Added to …" in green.
+function modalNote(msg, kind = "") {
+  const n = $("#mnote");
+  n.textContent = msg;
+  n.className = `mnote ${kind}`;
+}
 async function paintModal() {
+  const list = $("#mlist");
+  if (!modalVideo) { list.innerHTML = ""; return; }
   const mine = new Set((await api(`/api/collections/${modalVideo.id}`))
                         .collections.map(c => c.id));
-  const list = $("#mlist");
   list.innerHTML = state.collections.length ? "" :
     '<div class="sub">No collections yet — make one below.</div>';
   for (const c of state.collections) {
     const lab = document.createElement("label");
-    const cb = document.createElement("input");
-    cb.type = "checkbox"; cb.checked = mine.has(c.id);
+    lab.className = "mrow";
+    lab.innerHTML = '<input type="checkbox"><span class="mbox" aria-hidden="true"></span>' +
+                    '<span class="mname"></span><span class="mcount"></span>';
+    const cb = lab.querySelector("input");
+    const count = () => lab.querySelector(".mcount").textContent =
+      `${c.total} video${c.total === 1 ? "" : "s"}`;
+    lab.querySelector(".mname").textContent = c.name;
+    cb.checked = mine.has(c.id);
+    lab.classList.toggle("in", cb.checked);
+    count();
     cb.onchange = async () => {
-      await post(`/api/collect/${modalVideo.id}`,
-                 {collection: c.id, remove: !cb.checked});
-      refresh();
+      const add = cb.checked;
+      lab.classList.toggle("in", add);
+      lab.classList.remove("flash"); void lab.offsetWidth; lab.classList.add("flash");
+      try {
+        await post(`/api/collect/${modalVideo.id}`, {collection: c.id, remove: !add});
+        c.total = Math.max(0, c.total + (add ? 1 : -1));
+        count();
+        modalNote(add ? `✓ Added to “${c.name}”` : `Removed from “${c.name}”`, add ? "" : "off");
+        refresh();
+      } catch (e) {
+        cb.checked = !add;
+        lab.classList.toggle("in", !add);
+        modalNote(e.message, "bad");
+      }
     };
-    lab.appendChild(cb);
-    lab.appendChild(document.createTextNode(`${c.name} (${c.total})`));
     list.appendChild(lab);
   }
 }
 $("#madd").onclick = async () => {
   const name = $("#mnew").value.trim();
   if (!name) return;
-  const c = await post("/api/collections", {name});
-  $("#mnew").value = "";
-  if (modalVideo) await post(`/api/collect/${modalVideo.id}`, {collection: c.id});
-  const d = await api("/api/state?" + params());
-  state.collections = d.collections;
-  pickerKey = "";                       // force the picker to pick up the new one
-  await paintModal();
-  refresh();
+  try {
+    const c = await post("/api/collections", {name});
+    $("#mnew").value = "";
+    if (modalVideo) await post(`/api/collect/${modalVideo.id}`, {collection: c.id});
+    const d = await api("/api/state?" + params());
+    state.collections = d.collections;
+    pickerKey = "";                       // force the picker to pick up the new one
+    await paintModal();
+    modalNote(modalVideo ? `✓ Made “${c.name}” and added this video to it` : `✓ Made “${c.name}”`);
+    refresh();
+  } catch (e) { modalNote(e.message, "bad"); }
 };
 $("#mnew").addEventListener("keydown", e => { if (e.key === "Enter") $("#madd").click(); });
 $("#modal").onclick = e => { if (e.target.id === "modal") closeModal(); };
 function closeModal() { $("#modal").classList.remove("on"); modalVideo = null; }
+$("#mdone").onclick = () => closeModal();
+
+// Every sheet has a ✕ in its corner too: clicking outside it or pressing
+// Escape also closes it, but neither is obvious.
+for (const [id, close] of Object.entries({
+  modal: () => closeModal(), acctmodal: () => closeAccount(), dlmodal: () => closeDownloads(),
+  cumodal: () => closeCuTask(), srcmodal: () => closeSrc() })) {
+  const x = document.createElement("button");
+  x.type = "button"; x.className = "xclose"; x.textContent = "✕";
+  x.title = "Close (Esc)"; x.setAttribute("aria-label", "Close");
+  x.onclick = close;
+  $(`#${id} > .box`).prepend(x);
+}
 $("#newcoll").onclick = async () => {
   modalVideo = null;
   $("#mwho").textContent = "Create a new collection";
   $("#mlist").innerHTML = "";
   $("#mnew").value = "";
+  modalNote("");
   $("#modal").classList.add("on");
   $("#mnew").focus();
 };
@@ -2568,7 +2637,7 @@ function renderJobs(jobs) {
   if (waited && waited.state === "done" && waited.result) {
     pendingSource = null;
     state.source = waited.result.source_id;
-    state.collection = "";
+    state.collection = state.topic = "";
     refresh({push: true});
   } else if (waited && waited.state === "error") {
     pendingSource = null;
@@ -2651,6 +2720,7 @@ function restoreFromUrl() {
   state.q = p.get("q") || "";
   state.source = p.get("source") || "";
   state.collection = p.get("collection") || "";
+  state.topic = p.get("topic") || "";
   state.have = ON_DEVICE && p.has("have") ? p.get("have") === "1" : null;
   state.starred = p.get("starred") === "1";
   state.unwatched = p.get("unwatched") === "1";

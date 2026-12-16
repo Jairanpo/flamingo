@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -173,10 +174,25 @@ func (l *Lib) SetSourceTask(ctx context.Context, source string, t clickup.Task) 
 	return err
 }
 
+// A collection is tracked like a source: its task is filed under
+// "COLL:<id>", beside the sources' own ids.
+const CollPrefix = "COLL:"
+
+// CollSource is a collection's id as ClickUp tasks know it.
+func CollSource(id int32) string { return CollPrefix + strconv.Itoa(int(id)) }
+
+func collOf(source string) (int32, bool) {
+	if !strings.HasPrefix(source, CollPrefix) {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(strings.TrimPrefix(source, CollPrefix), 10, 32)
+	return int32(n), err == nil && n > 0
+}
+
 // TrackedSource is one of the user's sources, as a task is made for it.
 type TrackedSource struct {
 	ID      string
-	Kind    string // channel | playlist
+	Kind    string // channel | playlist | collection
 	Title   string
 	Channel string        // the channel's @handle, else its name
 	Task    *clickup.Task // nil: none yet
@@ -197,6 +213,9 @@ func (s TrackedSource) TaskName() string {
 // YouTubeURL is the source's page on YouTube, for the task's description.
 // A made playlist has none: its site page stands in, when it was given.
 func (s TrackedSource) YouTubeURL(chanID string) string {
+	if s.Kind == "collection" {
+		return "" // videos from many places: no one page holds them
+	}
 	if s.Made {
 		return s.Site
 	}
@@ -208,6 +227,9 @@ func (s TrackedSource) YouTubeURL(chanID string) string {
 
 // TrackedSourceOf is one of the user's sources by id, with its task.
 func (l *Lib) TrackedSourceOf(ctx context.Context, source string) (TrackedSource, string, error) {
+	if id, ok := collOf(source); ok {
+		return l.trackedCollection(ctx, source, id)
+	}
 	var s TrackedSource
 	var chanID string
 	var tid, tname, turl, site *string
@@ -236,19 +258,50 @@ func (l *Lib) TrackedSourceOf(ctx context.Context, source string) (TrackedSource
 	return s, chanID, nil
 }
 
-// TaskSourceFor is the source a video's time counts towards: the one it
-// was opened from, else one of the user's sources holding it that already
-// has a task, else a playlist holding it, else its channel.
+// trackedCollection is one of the user's collections, with its task. A
+// collection mixes creators, so its task is named after it alone.
+func (l *Lib) trackedCollection(ctx context.Context, source string, id int32) (TrackedSource, string, error) {
+	s := TrackedSource{ID: source, Kind: "collection"}
+	var tid, tname, turl *string
+	err := l.Pool.QueryRow(ctx, `
+		SELECT c.coll_name, t.cust_task_id, t.cust_task_name, t.cust_task_url
+		  FROM collections c
+		  LEFT JOIN clickup_source_tasks t ON t.user_id = $1 AND t.cust_source = $3
+		 WHERE c.user_id = $1 AND c.coll_id = $2`, l.User, id, source).Scan(&s.Title, &tid, &tname, &turl)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, "", ErrUnknownSource
+	}
+	if err != nil {
+		return s, "", err
+	}
+	if tid != nil {
+		s.Task = &clickup.Task{ID: *tid, Name: *tname, URL: *turl}
+	}
+	return s, "", nil
+}
+
+// TaskSourceFor is the source a video's time counts towards: the one (or
+// the collection) it was opened from, else one of the user's sources or
+// collections holding it that already has a task, else a playlist holding
+// it, else its channel, else a collection holding it.
 func (l *Lib) TaskSourceFor(ctx context.Context, vid, from string) (TrackedSource, error) {
 	var id string
 	err := l.Pool.QueryRow(ctx, `
-		SELECT s.src_id
-		  FROM user_sources($1) s
-		  JOIN user_source_videos($1) sv ON sv.src_id = s.src_id AND sv.vid_id = $2
-		  LEFT JOIN clickup_source_tasks t ON t.user_id = $1 AND t.cust_source = s.src_id
-		 ORDER BY s.src_id = $3 DESC, t.cust_task_id IS NOT NULL DESC,
-		          s.src_kind = 'playlist' DESC, s.src_id
-		 LIMIT 1`, l.User, vid, from).Scan(&id)
+		SELECT id FROM (
+		    SELECT s.src_id::text AS id, s.src_kind::text AS kind, t.cust_task_id
+		      FROM user_sources($1) s
+		      JOIN user_source_videos($1) sv ON sv.src_id = s.src_id AND sv.vid_id = $2
+		      LEFT JOIN clickup_source_tasks t ON t.user_id = $1 AND t.cust_source = s.src_id
+		    UNION ALL
+		    SELECT $4 || c.coll_id, 'collection', t.cust_task_id
+		      FROM collections c
+		      JOIN collection_videos cv ON cv.coll_id = c.coll_id AND cv.vid_id = $2
+		      LEFT JOIN clickup_source_tasks t ON t.user_id = $1 AND t.cust_source = $4 || c.coll_id
+		     WHERE c.user_id = $1
+		) x
+		 ORDER BY id = $3 DESC, cust_task_id IS NOT NULL DESC,
+		          kind = 'playlist' DESC, kind = 'collection', id
+		 LIMIT 1`, l.User, vid, from, CollPrefix).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TrackedSource{}, ErrUnknownSource
 	}

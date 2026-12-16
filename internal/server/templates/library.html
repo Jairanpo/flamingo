@@ -102,8 +102,11 @@
   <h3>Add to collection</h3>
   <div class="who" id="mwho"></div>
   <div id="mlist"></div>
+  <div class="mnote" id="mnote" role="status" aria-live="polite"></div>
   <div class="mk"><input id="mnew" placeholder="New collection…" autocomplete="off">
     <button class="act" id="madd">Create</button></div>
+  <div class="bar2"><span class="grow"></span>
+    <button type="button" class="act get" id="mdone">Done</button></div>
 </div></div>
 
 <div id="acctmodal" class="sheet"><div class="box wide">
@@ -117,7 +120,7 @@
   </div>
   <div class="dlsec">ClickUp <span class="custate" id="custate"></span></div>
   <div class="who hint">Time you spend watching is tracked in ClickUp, on one
-    task per playlist or channel, each set up from its own view. Paste your personal API token from ClickUp →
+    task per playlist, channel or collection, each set up from its own view. Paste your personal API token from ClickUp →
     <em>Settings</em> → <em>Apps</em> → <em>API Token</em> (it starts with
     <code>pk_</code>). It is checked with ClickUp, stored locked, and never shown
     again — only replaced or removed.</div>

@@ -201,6 +201,10 @@ func (s *Server) apiState(w http.ResponseWriter, r *http.Request) {
 		}
 		q.Collection = int32(n)
 	}
+	q.Topic = strings.TrimSpace(qs.Get("topic"))
+	if q.Source != "" || q.Collection != 0 {
+		q.Topic = "" // one view at a time
+	}
 	if v := qs.Get("limit"); v != "" {
 		if q.Limit, err = strconv.Atoi(v); err != nil {
 			fail(w, http.StatusBadRequest, "bad limit")
@@ -280,6 +284,11 @@ func (s *Server) apiState(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.failErr(w, err)
 		return
+	}
+	for _, c := range colls {
+		if t, ok := tasks[library.CollSource(c.ID)]; ok {
+			c.Task = &t
+		}
 	}
 	stats, err := l.Stats(ctx)
 	if err != nil {

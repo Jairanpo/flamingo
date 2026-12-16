@@ -8,6 +8,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Jairanpo/flamingo/internal/clickup"
 )
 
 // Video is one card, in the JSON shape the page has always read.
@@ -81,6 +83,7 @@ func (l *Lib) Video(ctx context.Context, id string) (*Video, error) {
 type Query struct {
 	Source     string
 	Collection int32
+	Topic      string // a topic's name: every unshelved source of its creators
 	Q          string
 	Have       *bool
 	Starred    bool
@@ -124,6 +127,16 @@ func (l *Lib) Videos(ctx context.Context, q Query) ([]*Video, error) {
 		joins += ` JOIN collection_videos cv ON cv.vid_id = v.vid_id AND cv.coll_id = ` + arg(q.Collection) +
 			` JOIN collections co ON co.coll_id = cv.coll_id AND co.user_id = $1`
 		order = "cv.covi_rank ASC"
+	case q.Topic != "":
+		// A topic: what the unshelved sources of the creators on it hold,
+		// every creator at once.
+		joins += ` JOIN (SELECT DISTINCT tsv.vid_id
+		                   FROM user_sources($1) ts
+		                   JOIN user_source_videos($1) tsv ON tsv.src_id = ts.src_id
+		                   JOIN channel_topics tct ON tct.user_id = $1 AND tct.chan_id = ts.chan_id
+		                   JOIN topics tt ON tt.user_id = $1 AND tt.topi_id = tct.topi_id
+		                  WHERE NOT ts.src_shelved AND lower(tt.topi_name) = lower(` + arg(q.Topic) + `)
+		                ) tv ON tv.vid_id = v.vid_id`
 	default:
 		// Everything: what this user's sources hold, plus videos they kept
 		// a relationship with (watched, starred, collected) after the source
@@ -259,6 +272,8 @@ type Collection struct {
 	Total int    `json:"total"`
 	Have  int    `json:"have"`
 	Seen  int    `json:"seen"`
+	// The ClickUp task its time is tracked against; nil: none yet.
+	Task *clickup.Task `json:"task,omitempty"`
 }
 
 func (l *Lib) Collections(ctx context.Context) ([]*Collection, error) {
