@@ -24,3 +24,6 @@ ytdlp:
   # here for a network where IPv6 is the one that works.
   extra_args: []
   stream_max_height: 1080   # the quality a stream starts at
+  # Your YouTube sign-in (scripts/youtube-cookies.sh), used only for videos
+  # YouTube shows to signed-in viewers alone: members-only, age-restricted.
+  cookies_file: /etc/flamingo/cookies/youtube.txt

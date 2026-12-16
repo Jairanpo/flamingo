@@ -56,7 +56,7 @@ unknown.`,
 
 			opts := importer.Options{SQLitePath: path, UserName: user, DisplayName: display, DeviceName: device}
 			if !offline {
-				opts.Resolver = ytdlp.Runner{Path: cfg.Ytdlp.Path, ExtraArgs: cfg.Ytdlp.ExtraArgs}
+				opts.Resolver = ytdlp.Runner{Path: cfg.Ytdlp.Path, ExtraArgs: cfg.Ytdlp.ExtraArgs, Cookies: cfg.Ytdlp.CookiesFile}
 			}
 			rep, err := importer.Run(ctx, pool, opts)
 			if err != nil {

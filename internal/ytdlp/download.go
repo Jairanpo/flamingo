@@ -61,6 +61,27 @@ type Progress func(fraction *float64, detail string)
 // Download fetches one video, or its sound alone as .m4a, into mediaDir and
 // returns the file's path. height caps the picture (0: the best there is).
 func (r Runner) Download(ctx context.Context, vid, mediaDir string, audio bool, height int, progress Progress) (string, error) {
+	path, err := r.download(ctx, vid, mediaDir, audio, height, progress)
+	if err == nil || ctx.Err() != nil || !NeedsSignIn(err.Error()) {
+		return path, err
+	}
+	// Members-only and the like: once more, signed in.
+	if !r.HasSignIn() {
+		return "", r.signInHint(vid, err.Error(), false)
+	}
+	s, done, serr := r.signedIn()
+	if serr != nil {
+		return "", serr
+	}
+	defer done()
+	path, err = s.download(ctx, vid, mediaDir, audio, height, progress)
+	if err != nil && NeedsSignIn(err.Error()) {
+		return "", r.signInHint(vid, err.Error(), true)
+	}
+	return path, err
+}
+
+func (r Runner) download(ctx context.Context, vid, mediaDir string, audio bool, height int, progress Progress) (string, error) {
 	sink, err := os.CreateTemp("", "flamingo-dl-*.tsv")
 	if err != nil {
 		return "", err

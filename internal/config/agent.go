@@ -103,7 +103,7 @@ func LoadAgent(path string) (*Agent, error) {
 	if err := v.Unmarshal(&c); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
-	for _, s := range []*string{&c.Listen, &c.ServerURL, &c.TokenFile, &c.Ytdlp.Path} {
+	for _, s := range []*string{&c.Listen, &c.ServerURL, &c.TokenFile, &c.Ytdlp.Path, &c.Ytdlp.CookiesFile} {
 		*s = os.ExpandEnv(*s)
 	}
 	c.ServerURL = strings.TrimRight(c.ServerURL, "/")

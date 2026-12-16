@@ -73,7 +73,7 @@ func New(cfg *config.Agent, token string, log *slog.Logger) (*Agent, error) {
 		origins: pageOrigins(u, cfg.PageOrigins),
 		key:     ticket.KeyOf(token)}
 	a.dl = &Downloader{
-		YT:       ytdlp.Runner{Path: cfg.Ytdlp.Path, ExtraArgs: cfg.Ytdlp.ExtraArgs},
+		YT:       ytdlp.Runner{Path: cfg.Ytdlp.Path, ExtraArgs: cfg.Ytdlp.ExtraArgs, Cookies: cfg.Ytdlp.CookiesFile},
 		Index:    &a.index,
 		SubLangs: cfg.Download.SubLangs,
 		Folder:   a.mediaDir,

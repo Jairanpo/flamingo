@@ -118,6 +118,21 @@ is opened at an address other than `server_url` (a cloud server behind its
 own name), list it under `page_origins`. Logs: `journalctl --user -u
 flamingo-agent`.
 
+## Members-only videos: your YouTube sign-in
+
+YouTube shows members-only (and age-restricted) videos to signed-in viewers
+alone. `sudo scripts/youtube-cookies.sh` reads your YouTube sign-in from
+Chrome (or `… firefox`, or a `cookies.txt` you exported), keeps only the
+youtube.com and google.com cookies, and gives them to the server
+(`deploy/cookies/youtube.txt`, readable by the container alone) and to this
+computer's download helper (`~/.config/flamingo/youtube-cookies.txt`). The
+first time, run `sudo scripts/redeploy.sh` after it.
+
+Flamingo still fetches every video signed out first; only when YouTube
+refuses one for wanting a signed-in viewer does it try again with the
+sign-in. Treat the file like a password: it is your Google sign-in. When
+YouTube says the sign-in expired, run the script again.
+
 ## Backups
 
 `sudo scripts/backup-timer.sh` schedules a copy of the database every Sunday

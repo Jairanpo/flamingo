@@ -14,6 +14,9 @@ import (
 type Runner struct {
 	Path      string
 	ExtraArgs []string
+	// Cookies is a cookies.txt of the person's YouTube sign-in, used only
+	// for videos YouTube refuses to signed-out viewers (see cookies.go).
+	Cookies string
 }
 
 // Owner is the channel behind a playlist or channel URL.

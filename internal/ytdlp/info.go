@@ -54,9 +54,20 @@ type Details struct {
 func (r Runner) Details(ctx context.Context, vid string) (Details, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	lines, stderr, err := r.lines(ctx, "--dump-json", "--skip-download", "--no-playlist", videoURL(vid))
+	args := []string{"--dump-json", "--skip-download", "--no-playlist", videoURL(vid)}
+	lines, stderr, err := r.lines(ctx, args...)
 	if err != nil {
 		return Details{}, err
+	}
+	if len(lines) == 0 && NeedsSignIn(stderr) && r.HasSignIn() {
+		s, done, err := r.signedIn()
+		if err != nil {
+			return Details{}, err
+		}
+		defer done()
+		if lines, stderr, err = s.lines(ctx, args...); err != nil {
+			return Details{}, err
+		}
 	}
 	if len(lines) == 0 {
 		return Details{}, fmt.Errorf("yt-dlp %s: %s", vid, trimErr(stderr))
@@ -95,9 +106,27 @@ const streamSelector = "bv*[ext=mp4][vcodec^=avc1][protocol=https]+ba[ext=m4a][p
 func (r Runner) Stream(ctx context.Context, vid string, maxHeight int) (*Stream, error) {
 	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
-	lines, stderr, err := r.lines(ctx, "-j", "--no-playlist", "-f", streamSelector, videoURL(vid))
+	args := []string{"-j", "--no-playlist", "-f", streamSelector, videoURL(vid)}
+	lines, stderr, err := r.lines(ctx, args...)
 	if err != nil {
 		return nil, err
+	}
+	// Members-only and the like: once more, signed in.
+	if len(lines) == 0 && NeedsSignIn(stderr) {
+		if !r.HasSignIn() {
+			return nil, r.signInHint(vid, trimErr(stderr), false)
+		}
+		s, done, err := r.signedIn()
+		if err != nil {
+			return nil, err
+		}
+		defer done()
+		if lines, stderr, err = s.lines(ctx, args...); err != nil {
+			return nil, err
+		}
+		if len(lines) == 0 && NeedsSignIn(stderr) {
+			return nil, r.signInHint(vid, trimErr(stderr), true)
+		}
 	}
 	if len(lines) == 0 {
 		msg := trimErr(stderr)

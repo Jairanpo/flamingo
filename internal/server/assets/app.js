@@ -610,6 +610,11 @@ function render(vs) {
   const split = !state.ordered;
   const live = split ? vs.filter(v => !v.watched) : vs;
   const seen = split ? vs.filter(v =>  v.watched) : [];
+  $("#gsecwrap").hidden = !state.ordered;
+  if (state.ordered && sectionsOn) {
+    renderSections(grid, vs);
+    return;
+  }
   live.forEach((v, i) => grid.appendChild(card(v, state.ordered ? i + 1 : null)));
 
   if (!live.length && seen.length) {
@@ -625,6 +630,38 @@ function render(vs) {
   list.innerHTML = "";
   seen.forEach(v => list.appendChild(seenRow(v)));
   paintFold();
+}
+
+/* A playlist's or collection's own order, in three parts: what you are in
+   the middle of, then what is next (in the order it was set), then what
+   you have watched. Each card keeps its number in the whole list, so it
+   still matches the course. Off: the one flat list, as before. */
+let sectionsOn = true;
+try { sectionsOn = localStorage.getItem("flamingo.sections") !== "0"; } catch (e) {}
+$("#gsections").checked = sectionsOn;
+$("#gsections").onchange = e => {
+  sectionsOn = e.target.checked;
+  try { localStorage.setItem("flamingo.sections", sectionsOn ? "1" : "0"); } catch (err) {}
+  render(state.videos);
+};
+function renderSections(grid, vs) {
+  const seq = new Map(vs.map((v, i) => [v.id, i + 1]));
+  const started = v => !v.watched && v.progress > 0;
+  const parts = [
+    ["now", "▶ In progress", vs.filter(started)],
+    ["next", "Up next", vs.filter(v => !v.watched && !started(v))],
+    ["done", "✓ Watched", vs.filter(v => v.watched)],
+  ];
+  for (const [key, label, list] of parts) {
+    if (!list.length) continue;
+    const h = document.createElement("div");
+    h.className = `gsec ${key}`;
+    h.innerHTML = '<span class="nm"></span><span class="ct"></span>';
+    h.querySelector(".nm").textContent = label;
+    h.querySelector(".ct").textContent = list.length;
+    grid.appendChild(h);
+    for (const v of list) grid.appendChild(card(v, seq.get(v.id)));
+  }
 }
 
 /* ---- home: your Focus ----

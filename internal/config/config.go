@@ -48,6 +48,10 @@ type Auth struct {
 type Ytdlp struct {
 	Path      string   `mapstructure:"path"`
 	ExtraArgs []string `mapstructure:"extra_args"`
+	// CookiesFile is a cookies.txt of the person's YouTube sign-in, used
+	// only for videos YouTube shows to signed-in viewers alone (members-
+	// only, age-restricted). Empty, or the file missing: none.
+	CookiesFile string `mapstructure:"cookies_file"`
 	// StreamMaxHeight is the quality a stream starts at; the player can
 	// switch to any other on offer.
 	StreamMaxHeight int `mapstructure:"stream_max_height"`
@@ -107,7 +111,7 @@ func LoadServer(path string, explicit bool) (*Server, error) {
 
 func (c *Server) expandEnv() {
 	for _, s := range []*string{&c.Listen, &c.PublicURL, &c.Database.URL,
-		&c.Storage.ThumbsDir, &c.Auth.SecretKeyFile, &c.Ytdlp.Path} {
+		&c.Storage.ThumbsDir, &c.Auth.SecretKeyFile, &c.Ytdlp.Path, &c.Ytdlp.CookiesFile} {
 		*s = os.ExpandEnv(*s)
 	}
 }

@@ -44,6 +44,9 @@ services:
       - flamingo_key
     volumes:
       - ./server.yaml:/etc/flamingo/server.yaml:ro
+      # Your YouTube sign-in, for members-only videos only
+      # (scripts/youtube-cookies.sh puts it here).
+      - ./cookies:/etc/flamingo/cookies:ro
       - thumbs:/data/thumbs
     # This computer only: other devices reach it through Tailscale
     # (scripts/tailscale-setup.sh), with HTTPS, never straight off the LAN.

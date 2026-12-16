@@ -35,7 +35,7 @@ cannot notice removals.`,
 				return err
 			}
 			defer pool.Close()
-			cat := &catalog.Catalog{Pool: pool, YT: ytdlp.Runner{Path: cfg.Ytdlp.Path, ExtraArgs: cfg.Ytdlp.ExtraArgs}}
+			cat := &catalog.Catalog{Pool: pool, YT: ytdlp.Runner{Path: cfg.Ytdlp.Path, ExtraArgs: cfg.Ytdlp.ExtraArgs, Cookies: cfg.Ytdlp.CookiesFile}}
 
 			targets, skipped, err := cat.Targets(ctx, opts)
 			if err != nil {

@@ -163,6 +163,29 @@ main { padding:20px; flex:1; min-width:0; }
            margin:0 2px 12px; }
 #gridbar[hidden] { display:none; }
 #gridcount { color:var(--dim); font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; }
+#gridbar .grow { flex:1; }
+/* A small switch: Group by progress. */
+.gtoggle { display:inline-flex; align-items:center; gap:8px; color:var(--dim); font-size:13px;
+           font-weight:600; cursor:pointer; user-select:none; }
+.gtoggle[hidden] { display:none; }
+.gtoggle input { position:absolute; opacity:0; width:1px; height:1px; }
+.gtoggle .sw { width:32px; height:18px; border-radius:999px; background:var(--slate);
+               position:relative; transition:background .15s; flex:0 0 auto; }
+.gtoggle .sw::after { content:""; position:absolute; top:2px; left:2px; width:14px; height:14px;
+                      border-radius:50%; background:var(--dim); transition:transform .15s, background .15s; }
+.gtoggle input:checked + .sw { background:color-mix(in srgb, var(--accent) 45%, var(--slate)); }
+.gtoggle input:checked + .sw::after { transform:translateX(14px); background:var(--accent); }
+.gtoggle input:focus-visible + .sw { outline:2px solid var(--accent); outline-offset:2px; }
+.gtoggle:has(input:checked) { color:var(--ink); }
+/* The section headings inside the grid, across its whole width. */
+.gsec { grid-column:1 / -1; display:flex; align-items:baseline; gap:10px; margin:10px 2px -4px;
+        padding-bottom:6px; border-bottom:1px solid var(--edge);
+        font-size:12px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); }
+.gsec:first-child { margin-top:0; }
+.gsec .ct { letter-spacing:0; font-weight:600; }
+.gsec.now { color:var(--flamingo); border-color:color-mix(in srgb, var(--flamingo) 45%, transparent); }
+.gsec.next { color:var(--ink); }
+.gsec.done { color:var(--ok); border-color:color-mix(in srgb, var(--ok) 35%, transparent); }
 .selbtn { display:inline-flex; align-items:center; gap:6px; padding:7px 15px; border-radius:999px;
           border:2px solid var(--flamingo); background:transparent; color:var(--flamingo);
           font:inherit; font-size:13.5px; font-weight:700; cursor:pointer;
