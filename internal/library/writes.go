@@ -215,6 +215,34 @@ func (l *Lib) CollectionAddMany(ctx context.Context, id int32, vids []string) (a
 	return added, err
 }
 
+// CollectionOverlap is, for each of the user's collections holding any of
+// these videos, how many of them it already holds.
+func (l *Lib) CollectionOverlap(ctx context.Context, vids []string) (map[int32]int, error) {
+	out := map[int32]int{}
+	if len(vids) == 0 {
+		return out, nil
+	}
+	rows, err := l.Pool.Query(ctx, `
+		SELECT cv.coll_id, count(DISTINCT cv.vid_id)::int
+		  FROM collection_videos cv
+		  JOIN collections c ON c.coll_id = cv.coll_id AND c.user_id = $1
+		 WHERE cv.vid_id = ANY($2::text[])
+		 GROUP BY cv.coll_id`, l.User, vids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int32
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
 func (l *Lib) CollectionRemove(ctx context.Context, id int32, vid string) error {
 	return pgx.BeginFunc(ctx, l.Pool, func(tx pgx.Tx) error {
 		if err := l.ownCollection(ctx, tx, id); err != nil {

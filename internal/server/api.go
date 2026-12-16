@@ -121,6 +121,7 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/marks/{vid}", s.requireUser(s.apiMarks))
 	mux.HandleFunc("POST /api/collections", s.requireUser(s.apiCreateCollection))
 	mux.HandleFunc("POST /api/collections/add", s.requireUser(s.apiCollectMany))
+	mux.HandleFunc("POST /api/collections/overlap", s.requireUser(s.apiCollectOverlap))
 	mux.HandleFunc("POST /api/shelve", s.requireUser(s.apiShelve))
 	mux.HandleFunc("POST /api/pin", s.requireUser(s.apiPin))
 	mux.HandleFunc("POST /api/complete", s.requireUser(s.apiComplete))
@@ -427,18 +428,45 @@ func (s *Server) apiCreateCollection(w http.ResponseWriter, r *http.Request) {
 	})(w, r)
 }
 
+// videoIDs reads a JSON array of video ids, keeping the well-formed ones.
+func videoIDs(b map[string]any, k string) []string {
+	raw, _ := b[k].([]any)
+	var out []string
+	for _, v := range raw {
+		if id, ok := v.(string); ok && vidRE.MatchString(id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// apiCollectOverlap takes {videos}: how many of them each collection
+// already holds, so adding a selection can say so before it is added.
+func (s *Server) apiCollectOverlap(w http.ResponseWriter, r *http.Request) {
+	s.withLib(func(ctx context.Context, l *library.Lib, b map[string]any) (any, error) {
+		vids := videoIDs(b, "videos")
+		if len(vids) > library.MaxCollectMany {
+			vids = vids[:library.MaxCollectMany]
+		}
+		m, err := l.CollectionOverlap(ctx, vids)
+		if err != nil {
+			return nil, err
+		}
+		have := map[string]int{}
+		for id, n := range m {
+			have[strconv.Itoa(int(id))] = n
+		}
+		return map[string]any{"have": have}, nil
+	})(w, r)
+}
+
 // apiCollectMany takes {collection, videos: [ids]}: a selection of
 // videos added to one collection at once.
 func (s *Server) apiCollectMany(w http.ResponseWriter, r *http.Request) {
 	s.withLib(func(ctx context.Context, l *library.Lib, b map[string]any) (any, error) {
 		c, _ := b["collection"].(float64)
 		raw, _ := b["videos"].([]any)
-		var vids []string
-		for _, v := range raw {
-			if id, ok := v.(string); ok && vidRE.MatchString(id) {
-				vids = append(vids, id)
-			}
-		}
+		vids := videoIDs(b, "videos")
 		added, err := l.CollectionAddMany(ctx, int32(c), vids)
 		if err != nil {
 			return nil, err

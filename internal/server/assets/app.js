@@ -561,6 +561,8 @@ function render(vs) {
   document.body.classList.remove("hasfold");
   empty.classList.remove("thin");
   empty.hidden = true;
+  $("#gridbar").hidden = isHome() || !vs.length;
+  $("#gridcount").textContent = `${vs.length}${vs.length >= 300 ? "+" : ""} video${vs.length === 1 ? "" : "s"}`;
   if (isHome()) return;
   empty.hidden = vs.length > 0;
   if (!vs.length) {
@@ -2383,7 +2385,7 @@ function setSelecting(on) {
   if (!on) { selPicks.clear(); lastPick = null; }
   document.body.classList.toggle("selecting", on);
   $("#selbtn").setAttribute("aria-pressed", String(on));
-  $("#selbtn").textContent = on ? "☑ Selecting" : "☐ Select";
+  $("#selbtn").textContent = on ? "☑ Selecting — click videos" : "☐ Select videos";
   paintPicks();
 }
 function paintPicks() {
@@ -2432,9 +2434,14 @@ $("#seladd").onclick = async () => {
   await paintModal();
   $("#modal").classList.add("on");
 };
-// Each collection a row to press: the whole selection goes in.
-function paintBulk() {
+// Each collection a row to press: the whole selection goes in. Each says
+// first how much of the selection it already holds; those are skipped, so
+// nothing is ever in a collection twice.
+async function paintBulk() {
   const list = $("#mlist");
+  let have = {};
+  try { have = (await post("/api/collections/overlap", {videos: bulk.ids})).have; }
+  catch (e) {}
   list.innerHTML = state.collections.length ? "" :
     '<div class="sub">No collections yet — make one below.</div>';
   for (const c of state.collections) {
@@ -2444,15 +2451,25 @@ function paintBulk() {
     b.innerHTML = '<span class="mbox plus" aria-hidden="true"></span>' +
                   '<span class="mname"></span><span class="mcount"></span>';
     b.querySelector(".mname").textContent = c.name;
-    const count = () => b.querySelector(".mcount").textContent =
-      `${c.total} video${c.total === 1 ? "" : "s"}`;
+    const n = bulk.ids.length;
+    let in_ = have[c.id] || 0;
+    const count = () => {
+      b.querySelector(".mcount").textContent = in_ >= n ? "✓ all already here"
+        : in_ ? `${in_} of ${n} already here` : `${c.total} video${c.total === 1 ? "" : "s"}`;
+      b.classList.toggle("in", in_ >= n);
+      b.classList.toggle("some", in_ > 0 && in_ < n);
+      b.title = in_ >= n ? "Every selected video is already in it"
+              : in_ ? `Adds the other ${n - in_}; the ${in_} already in it stay once`
+              : `Adds all ${n}`;
+    };
     count();
     b.onclick = async () => {
       b.disabled = true;
       try {
         await bulkAdd(c);
+        in_ = n;
         count();
-        b.classList.add("in", "flash");
+        b.classList.add("flash");
         refresh();
       } catch (e) { modalNote(e.message, "bad"); }
       b.disabled = false;

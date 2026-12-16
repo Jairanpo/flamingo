@@ -142,6 +142,20 @@ main { padding:20px; flex:1; min-width:0; }
           box-shadow:var(--shadow); width:min(300px, 85vw); }
   body.side-on #side { display:block; }
 }
+/* Above the cards: their count, and the way to pick several. */
+#gridbar { display:flex; align-items:center; justify-content:space-between; gap:12px;
+           margin:0 2px 12px; }
+#gridbar[hidden] { display:none; }
+#gridcount { color:var(--dim); font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; }
+.selbtn { display:inline-flex; align-items:center; gap:6px; padding:7px 15px; border-radius:999px;
+          border:2px solid var(--flamingo); background:transparent; color:var(--flamingo);
+          font:inherit; font-size:13.5px; font-weight:700; cursor:pointer;
+          transition:background .15s, color .15s, box-shadow .15s; }
+.selbtn:hover { background:color-mix(in srgb, var(--flamingo) 16%, transparent);
+                box-shadow:0 0 12px rgba(235,159,239,.35); }
+.selbtn[aria-pressed=true] { background:var(--flamingo); color:var(--on-flamingo);
+                             box-shadow:0 0 14px rgba(235,159,239,.5); }
+.selbtn:focus-visible { outline:2px solid var(--flamingo); outline-offset:2px; }
 .grid { display:grid; gap:18px;
         grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); }
 .card { background:var(--panel); border:1px solid var(--edge); border-radius:10px;
@@ -501,6 +515,8 @@ body.hasfold #jobs { bottom:62px; }
 .sheet .mrow.bulk:hover { border-color:var(--accent); }
 .sheet .mrow.bulk.in { border-color:var(--ok);
                        background:color-mix(in srgb, var(--ok) 13%, var(--well)); }
+.sheet .mrow.bulk.some .mcount { color:var(--warm); font-weight:600; }
+.sheet .mrow.bulk.in .mcount { color:var(--ok); font-weight:600; }
 .mrow .mbox.plus::after { content:"＋"; color:var(--dim); font-size:13px; }
 .mrow.in .mbox.plus::after { content:"✓"; color:var(--on-accent); }
 

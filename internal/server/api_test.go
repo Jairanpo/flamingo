@@ -354,6 +354,12 @@ func TestCollectMany(t *testing.T) {
 	eq(t, "added", []any{code, st["added"]}, []any{200, 2.0})
 	eq(t, "order", ids(a.state("collection="+strconv.Itoa(int(id.(float64))))), []string{tV2, tV3, tV1})
 
+	// Asked before adding: how many of a selection each collection holds.
+	_, st = a.do("POST", "/api/collections/overlap", map[string]any{"videos": []any{tV1, tV2, "nope"}})
+	eq(t, "overlap", st["have"], map[string]any{strconv.Itoa(int(id.(float64))): 2.0})
+	_, st = b.do("POST", "/api/collections/overlap", map[string]any{"videos": []any{tV1}})
+	eq(t, "bob sees none of ana's", st["have"], map[string]any{})
+
 	code, _ = b.do("POST", "/api/collections/add", map[string]any{"collection": id, "videos": []any{tV1}})
 	eq(t, "not bob's", code, http.StatusBadRequest)
 	code, _ = a.do("POST", "/api/collections/add", map[string]any{"collection": id, "videos": []any{}})
