@@ -38,3 +38,18 @@ visible to the channel's owner.
 
 Build a small test page: the embedded player with the members-only video,
 signed in as a member, in each browser. Its result decides between 1 and 2.
+
+## When Flamingo moves to a cloud provider
+
+- YouTube is far stricter with datacenter addresses than with home
+  connections: yt-dlp from a cloud server often gets "Sign in to confirm
+  you're not a bot" on every video, not only members-only ones. Adding
+  cookies to get past that is exactly what gets accounts flagged.
+- `scripts/youtube-cookies.sh` reads a browser on the same machine, so it
+  does not work for a cloud server anyway. It stays a tool for a
+  self-hosted, single-person Flamingo.
+- The shape that fits: the cloud server keeps the library (lists,
+  progress, collections, ClickUp); each person's own computer fetches from
+  YouTube through the agent, so YouTube sees home traffic and any sign-in
+  never leaves that computer. Phones without an agent would need the
+  embedded player (option 1) or a computer of theirs to fetch through.
