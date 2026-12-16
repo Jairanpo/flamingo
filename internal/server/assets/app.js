@@ -483,6 +483,7 @@ function paintShelve(sources) {
   b.hidden = $("#forget").hidden = $("#pin").hidden = $("#complete").hidden =
     $("#srcrefresh").hidden = !src;
   $("#srcedit").hidden = !(src && src.made);
+  paintRefresh();
   if (!src) return;
   // The count is on the button, where the choice is made, so the limit
   // pushes back before you take on more than you can finish.
@@ -516,10 +517,53 @@ function paintShelve(sources) {
 $("#srcrefresh").onclick = async () => {
   const src = state.sources.find(s => s.id === state.source);
   if (!src) return;
+  const b = $("#srcrefresh");
+  b.classList.add("busy"); b.disabled = true;   // spin at once, not after the round trip
+  b.querySelector(".lbl").textContent = "Refreshing…";
   try { await post("/api/sources/refresh", {source: src.id}); }
-  catch (e) { alert(e.message); return; }
+  catch (e) { b.classList.remove("busy"); b.disabled = false; alert(e.message); return; }
   pollJobs();
 };
+
+// "3 h ago", "2 d ago": when it was last listed from YouTube.
+function ago(sec) {
+  const s = Math.max(0, Date.now() / 1000 - sec);
+  if (s < 90) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  if (s < 86400 * 60) return `${Math.round(s / 86400)} d ago`;
+  return `${Math.round(s / (86400 * 30))} mo ago`;
+}
+// The refresh button tells its own story: when it last looked, spinning
+// while it looks, then what it found, from this source's job card.
+function paintRefresh() {
+  const b = $("#srcrefresh");
+  const src = state.source && state.sources.find(s => s.id === state.source);
+  if (!src || b.hidden) return;
+  const job = lastJobs.find(j => j.id === "src:refresh:" + src.id.toLowerCase());
+  const lbl = b.querySelector(".lbl"), agoEl = b.querySelector(".ago");
+  const live = job && (job.state === "queued" || job.state === "running");
+  b.classList.remove("busy", "found", "failed");
+  b.disabled = !!live;
+  agoEl.textContent = "";
+  const when = src.synced ? `Last checked ${new Date(src.synced * 1000).toLocaleString()}. ` : "";
+  b.title = when + "List it again from YouTube: new videos come in, removed ones are marked";
+  if (live) {
+    b.classList.add("busy");
+    lbl.textContent = job.detail && job.state === "running" ? "Refreshing…" : "Waiting…";
+  } else if (job && job.state === "done" && !dismissed.has(job.id)) {
+    const n = job.result?.new || 0;
+    b.classList.add("found");
+    lbl.textContent = n ? `${n} new` : "Up to date";
+  } else if (job && job.state === "error" && !dismissed.has(job.id)) {
+    b.classList.add("failed");
+    lbl.textContent = "Couldn't refresh";
+    b.title = (job.error || "") + " · Click to try again";
+  } else {
+    lbl.textContent = "Refresh";
+    if (src.synced) agoEl.textContent = ago(src.synced);
+  }
+}
 $("#shelve").onclick = async () => {
   const src = state.sources.find(s => s.id === state.source);
   if (!src) return;
@@ -610,9 +654,13 @@ function render(vs) {
   const split = !state.ordered;
   const live = split ? vs.filter(v => !v.watched) : vs;
   const seen = split ? vs.filter(v =>  v.watched) : [];
-  $("#gsecwrap").hidden = !state.ordered;
-  if (state.ordered && sectionsOn) {
-    renderSections(grid, vs);
+  // A playlist or collection groups by progress under any sort; numbers
+  // only when it is in its own order.
+  const src = state.source && state.sources.find(s => s.id === state.source);
+  const groupable = !!state.collection || src?.kind === "playlist";
+  $("#gsecwrap").hidden = !groupable;
+  if (groupable && sectionsOn) {
+    renderSections(grid, vs, state.ordered);
     return;
   }
   live.forEach((v, i) => grid.appendChild(card(v, state.ordered ? i + 1 : null)));
@@ -644,8 +692,8 @@ $("#gsections").onchange = e => {
   try { localStorage.setItem("flamingo.sections", sectionsOn ? "1" : "0"); } catch (err) {}
   render(state.videos);
 };
-function renderSections(grid, vs) {
-  const seq = new Map(vs.map((v, i) => [v.id, i + 1]));
+function renderSections(grid, vs, numbered) {
+  const seq = new Map(numbered ? vs.map((v, i) => [v.id, i + 1]) : []);
   const started = v => !v.watched && v.progress > 0;
   const parts = [
     ["now", "▶ In progress", vs.filter(started)],
@@ -691,7 +739,7 @@ function nowRow(v, seq, vs, next) {
     .reduce((t, x) => t + Math.max(0, (x.duration || 0) - (x.progress || 0)), 0);
   const seen = vs.filter(x => x.watched).length;
   side.innerHTML = `
-    <div class="nwhere"><span class="nk">Continue · ${seq.get(v.id)} of ${vs.length}</span>
+    <div class="nwhere"><span class="nk">Continue${seq.has(v.id) ? ` · ${seq.get(v.id)} of ${vs.length}` : ""}</span>
       <span class="nt"></span></div>
     <div class="nprog">
       <span class="ntrack"><i style="width:${pct}%"></i></span>
@@ -711,7 +759,7 @@ function nowRow(v, seq, vs, next) {
       const b = document.createElement("button");
       b.className = "nrow";
       b.innerHTML = `<img loading="lazy" src="/thumb/${x.id}" alt="">
-        <span class="ns">${seq.get(x.id)}</span><span class="nt"></span>
+        <span class="ns">${seq.get(x.id) ?? ""}</span><span class="nt"></span>
         <span class="nd">${fmtDur(x.duration)}</span>`;
       b.querySelector(".nt").textContent = x.title;
       b.title = `Play ${x.title}`;
@@ -1078,7 +1126,18 @@ function cardMenu(v, el, anchor) {
     v.starred = r.starred;
     refresh();
   });
-  item(v.watched ? "↺ Put back in the queue" : "✓ Mark as watched", "", async () => {
+  // Start over: not watched, and back to the first second, so it is
+  // pending again (Up next), not "in progress".
+  if (v.watched || v.progress > 0) item("↺ Reset to unwatched", "Clears the tick and where you stopped", async () => {
+    await post(`/api/progress/${v.id}`, {value: 0});
+    if (v.watched) {
+      await post(`/api/watched/${v.id}`, {value: 0});
+      bumpSeen(-1);
+    }
+    v.watched = false; v.progress = 0;
+    refresh();
+  });
+  if (!v.watched) item("✓ Mark as watched", "", async () => {
     const r = await post(`/api/watched/${v.id}`);
     v.watched = r.watched;
     bumpSeen(r.watched ? 1 : -1);
@@ -2963,6 +3022,7 @@ function dismissJob(j) {
 }
 function renderJobs(jobs) {
   lastJobs = jobs;
+  paintRefresh();
   // Forget ids the server no longer reports, so a re-download shows up again.
   const live = new Set(jobs.map(j => j.id));
   for (const id of [...dismissed]) if (!live.has(id)) dismissed.delete(id);

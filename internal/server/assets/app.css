@@ -824,6 +824,24 @@ body.mini-on #selbar { bottom:108px; }
         border-radius:999px; padding:6px 14px; font:inherit; font-size:13.5px;
         font-weight:700; cursor:pointer; }
 .vbtn:hover { border-color:var(--blush); color:var(--blush); }
+/* Refresh: a drawn arrow that spins while YouTube is asked, then says
+   what came back. */
+.vbtn.refresh { display:inline-flex; align-items:center; gap:7px; }
+.vbtn.refresh[hidden] { display:none; }
+.vbtn.refresh .ico { width:15px; height:15px; flex:0 0 auto; fill:none; stroke:currentColor;
+                     stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round;
+                     transition:transform .45s cubic-bezier(.3,1.4,.5,1); }
+.vbtn.refresh:hover:not(:disabled) .ico { transform:rotate(120deg); }
+.vbtn.refresh .ago { font-weight:500; font-size:12px; opacity:.75; }
+.vbtn.refresh .ago:empty { display:none; }
+.vbtn.refresh .ago::before { content:"· "; }
+.vbtn.refresh.busy { color:color-mix(in srgb, var(--flamingo) 50%, var(--ink)); border-color:color-mix(in srgb, var(--flamingo) 70%, var(--ink));
+                     opacity:1; cursor:progress; }
+.vbtn.refresh.busy .ico { animation:spin .9s linear infinite; }
+.vbtn.refresh.found { color:var(--ok); border-color:color-mix(in srgb, var(--ok) 55%, transparent); }
+.vbtn.refresh.failed { color:var(--warm); border-color:color-mix(in srgb, var(--warm) 55%, transparent); }
+@keyframes spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .vbtn.refresh .ico { animation:none !important; transition:none; } }
 .vbtn:disabled { opacity:.5; cursor:default; }
 .vbtn.pin { background:var(--slate); color:var(--blush); border-color:var(--blush); }
 .vbtn.pin.strain { color:var(--warm); border-color:var(--warm); }
