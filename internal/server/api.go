@@ -121,6 +121,7 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/marks/{vid}", s.requireUser(s.apiMarks))
 	mux.HandleFunc("POST /api/collections", s.requireUser(s.apiCreateCollection))
 	mux.HandleFunc("POST /api/collections/add", s.requireUser(s.apiCollectMany))
+	mux.HandleFunc("POST /api/collections/rename", s.requireUser(s.apiRenameCollection))
 	mux.HandleFunc("POST /api/collections/overlap", s.requireUser(s.apiCollectOverlap))
 	mux.HandleFunc("POST /api/shelve", s.requireUser(s.apiShelve))
 	mux.HandleFunc("POST /api/pin", s.requireUser(s.apiPin))
@@ -425,6 +426,19 @@ func (s *Server) apiCreateCollection(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		return map[string]any{"ok": true, "id": c.ID, "name": c.Name}, nil
+	})(w, r)
+}
+
+// apiRenameCollection takes {collection, name}. Its ClickUp task, if it
+// has one, keeps its name until asked (POST /api/clickup/rename).
+func (s *Server) apiRenameCollection(w http.ResponseWriter, r *http.Request) {
+	s.withLib(func(ctx context.Context, l *library.Lib, b map[string]any) (any, error) {
+		c, _ := b["collection"].(float64)
+		ref, err := l.RenameCollection(ctx, int32(c), str(b, "name"))
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true, "id": ref.ID, "name": ref.Name}, nil
 	})(w, r)
 }
 

@@ -73,6 +73,8 @@
       <a class="vbtn cugo" id="cugo" hidden target="_blank" rel="noopener"></a>
       <button class="vbtn cu" id="cunew" hidden
               title="Make the ClickUp task time on this source is tracked against">＋ ClickUp task</button>
+      <button class="vbtn quiet" id="collrename" hidden
+              title="Give this collection a new name">✎ Rename</button>
       <button class="vbtn quiet" id="srcedit" hidden
               title="Change its name, site link, or its videos and their order">✎ Videos</button>
       <button class="vbtn quiet" id="srcrefresh" hidden
@@ -121,6 +123,19 @@
     <button class="act" id="madd">Create</button></div>
   <div class="bar2"><span class="grow"></span>
     <button type="button" class="act get" id="mdone">Done</button></div>
+</div></div>
+
+<div id="renmodal" class="sheet"><div class="box">
+  <h3>Rename collection</h3>
+  <form id="renform" autocomplete="off">
+    <div class="mk"><input id="renname" maxlength="64" placeholder="Collection name" required></div>
+    <label class="rencu" id="rencu" hidden><input type="checkbox" id="rencucb" checked>
+      <span>Rename its ClickUp task too <span class="hint" id="rencuwhat"></span></span></label>
+    <div class="err" id="renerr" hidden></div>
+    <div class="bar2"><span class="grow"></span>
+      <button type="button" class="act" id="rencancel">Cancel</button>
+      <button class="act get" id="rensave">Save</button></div>
+  </form>
 </div></div>
 
 <div id="acctmodal" class="sheet"><div class="box wide">

@@ -261,6 +261,27 @@ func (c *Client) CreateTask(ctx context.Context, a Account, listID, name, descri
 	return Task{ID: string(t.ID), Name: t.Name, URL: t.URL}, nil
 }
 
+// RenameTask changes a task's name in ClickUp.
+func (c *Client) RenameTask(ctx context.Context, a Account, taskID, name string) (Task, error) {
+	var t struct {
+		ID   idString `json:"id"`
+		Name string   `json:"name"`
+		URL  string   `json:"url"`
+	}
+	if err := c.call(ctx, a.Token, "PUT", "/task/"+url.PathEscape(taskID),
+		map[string]any{"name": name}, &t); err != nil {
+		return Task{}, err
+	}
+	out := Task{ID: string(t.ID), Name: t.Name, URL: t.URL}
+	if out.ID == "" {
+		out.ID = taskID
+	}
+	if out.Name == "" {
+		out.Name = name
+	}
+	return out, nil
+}
+
 // AutoTags are on every task Flamingo makes, and stay on: the sheet does
 // not let them go, and saving puts them back if they were taken off in
 // ClickUp.

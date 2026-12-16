@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -18,7 +19,8 @@ func TestClickupAPI(t *testing.T) {
 	var mu sync.Mutex
 	sent := map[string]any{}
 	tags := []string{}
-	var link any // the task's Link field; nil: empty
+	var link any    // the task's Link field; nil: empty
+	var renamed any // the name the task was last renamed to
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -44,9 +46,18 @@ func TestClickupAPI(t *testing.T) {
 			for _, tg := range tags {
 				ts = append(ts, map[string]any{"name": tg})
 			}
-			json.NewEncoder(w).Encode(map[string]any{"id": "t1", "name": "[@alpha] Alpha Course",
+			name := any("[@alpha] Alpha Course")
+			if renamed != nil {
+				name = renamed
+			}
+			json.NewEncoder(w).Encode(map[string]any{"id": "t1", "name": name,
 				"url": "https://app.clickup.com/t/t1", "tags": ts, "space": map[string]any{"id": "s1"},
 				"custom_fields": []map[string]any{{"id": "f1", "name": "Link", "type": "url", "value": link}}})
+		case r.Method == "PUT" && r.URL.Path == "/task/t1":
+			var b map[string]any
+			json.NewDecoder(r.Body).Decode(&b)
+			renamed = b["name"]
+			json.NewEncoder(w).Encode(map[string]any{"id": "t1", "name": b["name"], "url": "https://app.clickup.com/t/t1"})
 		case r.URL.Path == "/list/l2/field":
 			w.Write([]byte(`{"fields":[{"id":"f1","name":"Link","type":"url"},{"id":"f9","name":"Size","type":"number"}]}`))
 		case r.Method == "POST" && r.URL.Path == "/task/t1/field/f1":
@@ -191,6 +202,25 @@ func TestClickupAPI(t *testing.T) {
 	eq(t, "state shows the collection's task", task != nil, true)
 	_, st = a.do("GET", "/api/clickup/for?video="+tV1, nil)
 	eq(t, "for, the collection with a task", st["source"].(map[string]any)["id"], coll)
+	// Renamed in Flamingo; its task follows when asked.
+	collID := strings.TrimPrefix(coll, library.CollPrefix)
+	a.do("POST", "/api/collections", map[string]any{"name": "Other"})
+	code, _ = a.do("POST", "/api/collections/rename", map[string]any{"collection": st2num(collID), "name": " other "})
+	eq(t, "name taken", code, http.StatusBadRequest)
+	code, st = a.do("POST", "/api/collections/rename", map[string]any{"collection": st2num(collID), "name": " Faces & eyes "})
+	eq(t, "renamed", []any{code, st["name"]}, []any{200, "Faces & eyes"})
+	code, st = a.do("POST", "/api/clickup/rename", map[string]any{"source": coll})
+	eq(t, "task renamed", []any{code, st["task"].(map[string]any)["name"]}, []any{200, "Faces & eyes"})
+	mu.Lock()
+	eq(t, "sent to clickup", renamed, "Faces & eyes")
+	mu.Unlock()
+	_, st = a.do("GET", "/api/clickup/setup?source="+coll, nil)
+	eq(t, "kept", st["task"].(map[string]any)["name"], "Faces & eyes")
+	code, _ = a.do("POST", "/api/clickup/rename", map[string]any{"source": tChan})
+	eq(t, "no task to rename", code, http.StatusConflict)
+	code, _ = b.do("POST", "/api/collections/rename", map[string]any{"collection": st2num(collID), "name": "Mine"})
+	eq(t, "not bob's to rename", code, http.StatusBadRequest)
+
 	var bobs int32
 	pool.QueryRow(ctx, `INSERT INTO collections (user_id, coll_name) SELECT user_id, 'Bob''s' FROM users
 		WHERE user_name = 'bob' RETURNING coll_id`).Scan(&bobs)
@@ -205,4 +235,9 @@ func TestClickupAPI(t *testing.T) {
 	var n int
 	pool.QueryRow(ctx, `SELECT count(*) FROM clickup_source_tasks`).Scan(&n)
 	eq(t, "tasks kept", n, 2)
+}
+
+func st2num(s string) float64 {
+	n, _ := strconv.Atoi(s)
+	return float64(n)
 }

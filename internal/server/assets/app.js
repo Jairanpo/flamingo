@@ -191,7 +191,7 @@ function buildPicker(sources, colls) {
   const key = JSON.stringify([sources.map(s => [s.id, s.group, s.topic, s.section,
                                                  s.creator, s.shelved, s.pinned, s.completed,
                                                  s.seen, s.total]),
-                              colls.map(c => [c.id, c.seen, c.total]),
+                              colls.map(c => [c.id, c.name, c.seen, c.total]),
                               sideFilter, [...sideOpen], state.source, state.collection,
                               state.all, state.pins.map(p => p.id)]);
   if (key === pickerKey) return;
@@ -743,6 +743,7 @@ function paintViewbar() {
   // A playlist's Flamingo name can differ from YouTube's; hovering tells.
   $("#vbname").title = src && src.youtube && src.youtube !== src.name
     ? `On YouTube: ${src.youtube}` : "";
+  $("#collrename").hidden = !coll;
   // A collection is tracked like a source, under its own task.
   paintVbTask(src || (coll && {...coll, id: collSource()}));
   const rn = $("#renamed");
@@ -1820,6 +1821,7 @@ document.addEventListener("keydown", e => {
   else if ($("#cumodal").classList.contains("on")) closeCuTask();
   else if ($("#srcmodal").classList.contains("on")) closeSrc();
   else if ($("#modal").classList.contains("on")) closeModal();
+  else if ($("#renmodal").classList.contains("on")) closeRename();
   else if (playerFull()) close_();
   else if (selecting) setSelecting(false);
   else dismissAllJobs();
@@ -2382,7 +2384,7 @@ $("#mdone").onclick = () => closeModal();
 // Escape also closes it, but neither is obvious.
 for (const [id, close] of Object.entries({
   modal: () => closeModal(), acctmodal: () => closeAccount(), dlmodal: () => closeDownloads(),
-  cumodal: () => closeCuTask(), srcmodal: () => closeSrc() })) {
+  cumodal: () => closeCuTask(), srcmodal: () => closeSrc(), renmodal: () => closeRename() })) {
   const x = document.createElement("button");
   x.type = "button"; x.className = "xclose"; x.textContent = "✕";
   x.title = "Close (Esc)"; x.setAttribute("aria-label", "Close");
@@ -2397,6 +2399,54 @@ $("#newcoll").onclick = async () => {
   modalNote("");
   $("#modal").classList.add("on");
   $("#mnew").focus();
+};
+
+/* ---- renaming a collection ----
+   Its ClickUp task, when it has one, can take the new name in the same
+   save: ticked by default, so the two stay in step unless you say not. */
+function openRename() {
+  const coll = state.collections.find(c => String(c.id) === String(state.collection));
+  if (!coll) return;
+  $("#renname").value = coll.name;
+  const task = cuReady && coll.task;
+  $("#rencu").hidden = !task;
+  $("#rencucb").checked = true;
+  $("#rencuwhat").textContent = task ? `· #${task.id}, now “${task.name}”` : "";
+  renErr("");
+  $("#renmodal").classList.add("on");
+  $("#renname").select();
+}
+function closeRename() { $("#renmodal").classList.remove("on"); }
+function renErr(msg) { $("#renerr").textContent = msg; $("#renerr").hidden = !msg; }
+$("#collrename").onclick = openRename;
+$("#rencancel").onclick = closeRename;
+$("#renmodal").onclick = e => { if (e.target.id === "renmodal") closeRename(); };
+$("#renform").onsubmit = async e => {
+  e.preventDefault();
+  const coll = state.collections.find(c => String(c.id) === String(state.collection));
+  const name = $("#renname").value.trim();
+  if (!coll || !name) return;
+  $("#rensave").disabled = true;
+  renErr("");
+  try {
+    const r = await post("/api/collections/rename", {collection: coll.id, name});
+    coll.name = r.name;
+    if (!$("#rencu").hidden && $("#rencucb").checked) {
+      try {
+        const t = await post("/api/clickup/rename", {source: collSource()});
+        coll.task = {id: t.task.id, name: t.task.name, url: t.task.url};
+      } catch (err) {
+        // The rename in Flamingo stands; saving again retries ClickUp.
+        renErr(`Renamed here, but ClickUp did not take it: ${err.message}. Save again to retry.`);
+        $("#rencuwhat").textContent = `· #${coll.task.id}, still “${coll.task.name}”`;
+        return;
+      } finally { pickerKey = ""; refresh(); }
+    }
+    pickerKey = "";
+    refresh();
+    closeRename();
+  } catch (err) { renErr(err.message); }
+  finally { $("#rensave").disabled = false; }
 };
 
 /* ---- selecting several videos ----

@@ -149,6 +149,27 @@ func (l *Lib) CreateCollection(ctx context.Context, name string) (Ref, error) {
 	return r, err
 }
 
+// RenameCollection gives a collection a new name; one the user already
+// uses for another collection is refused.
+func (l *Lib) RenameCollection(ctx context.Context, id int32, name string) (Ref, error) {
+	name = clip(name, 64)
+	if name == "" {
+		return Ref{}, badInput("give it a name")
+	}
+	var r Ref
+	err := l.Pool.QueryRow(ctx, `
+		UPDATE collections SET coll_name = $3 WHERE coll_id = $1 AND user_id = $2
+		RETURNING coll_id, coll_name`, id, l.User, name).Scan(&r.ID, &r.Name)
+	var pgErr *pgconn.PgError
+	switch {
+	case errors.As(err, &pgErr) && pgErr.Code == "23505":
+		return Ref{}, badInput("you already have a collection called that")
+	case errors.Is(err, pgx.ErrNoRows):
+		return Ref{}, badInput("unknown collection")
+	}
+	return r, err
+}
+
 func (l *Lib) ownCollection(ctx context.Context, tx pgx.Tx, id int32) error {
 	var ok bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM collections WHERE coll_id = $1 AND user_id = $2)`,

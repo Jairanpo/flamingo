@@ -560,6 +560,8 @@ body.selecting #seenlist .srow.picked { box-shadow:inset 4px 0 0 var(--ok);
                 border:1px solid #3a3f4a; background:transparent; color:#c9c3cf; font-size:14px; }
 #selbar .selx:hover { color:#fff; border-color:var(--flamingo); }
 body.mini-on #selbar { bottom:108px; }
+.sheet .rencu { align-items:flex-start; margin-top:10px; font-size:13.5px; }
+.sheet .rencu .hint { display:block; }
 .mnote { min-height:19px; margin-top:10px; font-size:13px; font-weight:600; color:var(--ok); }
 .mnote.off { color:var(--dim); font-weight:500; }
 .mnote.bad { color:var(--bad); }

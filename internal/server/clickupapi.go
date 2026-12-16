@@ -24,6 +24,7 @@ func (s *Server) routesClickup(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/clickup/task", s.requireUser(s.apiClickupTask))
 	mux.HandleFunc("PUT /api/clickup/task", s.requireUser(s.apiClickupUpdate))
 	mux.HandleFunc("GET /api/clickup/fields", s.requireUser(s.apiClickupFields))
+	mux.HandleFunc("POST /api/clickup/rename", s.requireUser(s.apiClickupRename))
 }
 
 func (s *Server) clickupFail(w http.ResponseWriter, err error) {
@@ -332,6 +333,52 @@ func (s *Server) apiClickupTask(w http.ResponseWriter, r *http.Request) {
 	}
 	out["task"] = info
 	writeJSON(w, http.StatusOK, out)
+}
+
+// apiClickupRename takes {source, name?} and renames the source's task in
+// ClickUp: to the name given, else the one Flamingo would give it now (a
+// collection's own name; "[@channel] Playlist" for a playlist).
+func (s *Server) apiClickupRename(w http.ResponseWriter, r *http.Request) {
+	b := body(r)
+	l, err := s.lib(r)
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	src, _, err := l.TrackedSourceOf(r.Context(), str(b, "source"))
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	if src.Task == nil {
+		fail(w, http.StatusConflict, "this has no ClickUp task yet")
+		return
+	}
+	name := strings.TrimSpace(str(b, "name"))
+	if name == "" {
+		name = src.TaskName()
+	}
+	if len(name) > 500 {
+		name = name[:500]
+	}
+	a, _, ok := s.clickupAccount(w, r, l)
+	if !ok {
+		return
+	}
+	task, err := s.clickup.RenameTask(r.Context(), a, src.Task.ID, name)
+	if err != nil {
+		s.clickupFail(w, err)
+		return
+	}
+	if task.URL == "" {
+		task.URL = src.Task.URL
+	}
+	if err := l.SetSourceTask(r.Context(), src.ID, task); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	src.Task = &task
+	writeJSON(w, http.StatusOK, sourceTaskJSON(src))
 }
 
 // flamingoLink opens a source in Flamingo itself: what the task's link
