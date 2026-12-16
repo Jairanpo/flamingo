@@ -660,8 +660,67 @@ function renderSections(grid, vs) {
     h.querySelector(".nm").textContent = label;
     h.querySelector(".ct").textContent = list.length;
     grid.appendChild(h);
+    // The usual case, one video under way: its card stays its size, and
+    // the rest of the row says where you are and what comes after.
+    if (key === "now" && list.length === 1) {
+      grid.appendChild(nowRow(list[0], seq, vs, parts[1][2]));
+      continue;
+    }
     for (const v of list) grid.appendChild(card(v, seq.get(v.id)));
   }
+}
+
+// Short "1 h 20 min" / "8 min" for time left.
+const fmtLeft = s => {
+  s = Math.max(0, Math.round(s / 60));
+  if (s < 1) return "under a minute";
+  const h = Math.floor(s / 60), m = s % 60;
+  return h ? `${h} h${m ? ` ${m} min` : ""}` : `${m} min`;
+};
+function nowRow(v, seq, vs, next) {
+  const row = document.createElement("div");
+  row.className = "gnow";
+  row.appendChild(card(v, seq.get(v.id)));
+  const side = document.createElement("div");
+  side.className = "nowside";
+  const at = v.progress || 0, dur = v.duration || 0;
+  const pct = dur ? Math.min(100, 100 * at / dur) : 0;
+  // How much of the whole list is left, in time: what is unwatched, less
+  // what you already saw of the one under way.
+  const leftAll = vs.filter(x => !x.watched)
+    .reduce((t, x) => t + Math.max(0, (x.duration || 0) - (x.progress || 0)), 0);
+  const seen = vs.filter(x => x.watched).length;
+  side.innerHTML = `
+    <div class="nwhere"><span class="nk">Continue · ${seq.get(v.id)} of ${vs.length}</span>
+      <span class="nt"></span></div>
+    <div class="nprog">
+      <span class="ntrack"><i style="width:${pct}%"></i></span>
+      <span class="nnum">${fmtDur(at)}${dur ? ` of ${fmtDur(dur)} · ${fmtLeft(dur - at)} left` : ""}</span>
+    </div>
+    <div class="nacts"><button class="act primary nresume">▶ Resume at ${fmtDur(at) || "0:00"}</button></div>
+    <div class="nall">${seen} of ${vs.length} watched${leftAll ? ` · about ${fmtLeft(leftAll)} to go in all` : ""}</div>
+    <div class="nnext"></div>`;
+  side.querySelector(".nt").textContent = v.title;
+  side.querySelector(".nresume").onclick = () => open_(v);
+  const list = side.querySelector(".nnext");
+  const after = next.slice(0, 3);
+  if (after.length) {
+    list.appendChild(Object.assign(document.createElement("div"),
+      {className: "nk", textContent: "Then"}));
+    for (const x of after) {
+      const b = document.createElement("button");
+      b.className = "nrow";
+      b.innerHTML = `<img loading="lazy" src="/thumb/${x.id}" alt="">
+        <span class="ns">${seq.get(x.id)}</span><span class="nt"></span>
+        <span class="nd">${fmtDur(x.duration)}</span>`;
+      b.querySelector(".nt").textContent = x.title;
+      b.title = `Play ${x.title}`;
+      b.onclick = () => open_(x);
+      list.appendChild(b);
+    }
+  }
+  row.appendChild(side);
+  return row;
 }
 
 /* ---- home: your Focus ----
