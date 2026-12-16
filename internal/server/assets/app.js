@@ -191,7 +191,7 @@ function buildPicker(sources, colls) {
   const key = JSON.stringify([sources.map(s => [s.id, s.group, s.topic, s.section,
                                                  s.creator, s.shelved, s.pinned, s.completed,
                                                  s.seen, s.total]),
-                              colls.map(c => [c.id, c.name, c.seen, c.total]),
+                              colls.map(c => [c.id, c.name, c.seen, c.total, c.archived]),
                               sideFilter, [...sideOpen], state.source, state.collection,
                               state.all, state.pins.map(p => p.id)]);
   if (key === pickerKey) return;
@@ -275,7 +275,7 @@ function paintSide(sources, colls) {
   // Collections you are still working through: second only to Focus,
   // open, each with how far along it is. None to finish: no section at all.
   const collDone = c => c.total > 0 && c.seen >= c.total;
-  const pending = colls.filter(c => c.total > 0 && !collDone(c) && hit(c.name));
+  const pending = colls.filter(c => !c.archived && c.total > 0 && !collDone(c) && hit(c.name));
   if (pending.length) {
     const box = el("section", "scoll");
     const h = el("div", "schead");
@@ -371,10 +371,13 @@ function paintSide(sources, colls) {
 
   // The rest of the collections, finished or still empty, stay reachable
   // down here.
-  const rest = colls.filter(c => !pending.includes(c) && hit(c.name));
+  const rest = colls.filter(c => !c.archived && !pending.includes(c) && hit(c.name));
   if (rest.length && fold("collections", pending.length ? "Other collections" : "Collections", rest.length, 0))
     for (const c of rest)
       tree.append(row(`${collDone(c) ? "✓ " : ""}${c.name}`, "c:" + c.id, c, 1));
+  const archived = colls.filter(c => c.archived && hit(c.name));
+  if (archived.length && fold("archived", "Archived collections", archived.length, 0))
+    for (const c of archived) tree.append(row(c.name, "c:" + c.id, c, 1));
   const shelved = sources.filter(s => s.shelved && hit(s.name, s.creator));
   if (shelved.length && fold("shelved", "Shelved", shelved.length, 0))
     for (const s of shelved)
@@ -738,12 +741,20 @@ function paintViewbar() {
   const coll = !src && state.collection &&
     state.collections.find(c => String(c.id) === String(state.collection));
   $("#vbname").textContent = src ? `${glyph(src)} ${src.name}`
-                           : coll ? `✦ ${coll.name}`
+                           : coll ? `✦ ${coll.name}${coll.archived ? " · archived" : ""}`
                            : state.topic ? `◈ ${state.topic}` : "Everything";
   // A playlist's Flamingo name can differ from YouTube's; hovering tells.
   $("#vbname").title = src && src.youtube && src.youtube !== src.name
     ? `On YouTube: ${src.youtube}` : "";
   $("#collrename").hidden = !coll;
+  // Archiving keeps a collection, out of the way; it comes back as it was.
+  const ab = $("#collarchive");
+  ab.hidden = !coll;
+  if (coll) {
+    ab.textContent = coll.archived ? "↺ Unarchive" : "Archive";
+    ab.title = coll.archived ? "Bring it back to the sidebar and the add-to-collection lists"
+      : "Put it away: out of the sidebar lists, its videos and ClickUp task kept";
+  }
   // A collection is tracked like a source, under its own task.
   paintVbTask(src || (coll && {...coll, id: collSource()}));
   const rn = $("#renamed");
@@ -2317,9 +2328,9 @@ async function paintModal() {
   if (!modalVideo) { list.innerHTML = ""; return; }
   const mine = new Set((await api(`/api/collections/${modalVideo.id}`))
                         .collections.map(c => c.id));
-  list.innerHTML = state.collections.length ? "" :
+  list.innerHTML = state.collections.some(c => !c.archived) ? "" :
     '<div class="sub">No collections yet — make one below.</div>';
-  for (const c of state.collections) {
+  for (const c of state.collections.filter(c => !c.archived)) {
     const lab = document.createElement("label");
     lab.className = "mrow";
     lab.innerHTML = '<input type="checkbox"><span class="mbox" aria-hidden="true"></span>' +
@@ -2419,6 +2430,17 @@ function openRename() {
 function closeRename() { $("#renmodal").classList.remove("on"); }
 function renErr(msg) { $("#renerr").textContent = msg; $("#renerr").hidden = !msg; }
 $("#collrename").onclick = openRename;
+$("#collarchive").onclick = async () => {
+  const coll = state.collections.find(c => String(c.id) === String(state.collection));
+  if (!coll) return;
+  try {
+    await post("/api/collections/archive", {collection: coll.id, value: !coll.archived});
+    coll.archived = !coll.archived;
+    if (coll.archived) { sideOpen.add("archived"); saveSideOpen(); }
+    pickerKey = "";
+    refresh();
+  } catch (e) { alert(e.message); }
+};
 $("#rencancel").onclick = closeRename;
 $("#renmodal").onclick = e => { if (e.target.id === "renmodal") closeRename(); };
 $("#renform").onsubmit = async e => {
@@ -2520,9 +2542,9 @@ async function paintBulk() {
   let have = {};
   try { have = (await post("/api/collections/overlap", {videos: bulk.ids})).have; }
   catch (e) {}
-  list.innerHTML = state.collections.length ? "" :
+  list.innerHTML = state.collections.some(c => !c.archived) ? "" :
     '<div class="sub">No collections yet — make one below.</div>';
-  for (const c of state.collections) {
+  for (const c of state.collections.filter(c => !c.archived)) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "mrow bulk";

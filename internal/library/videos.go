@@ -272,6 +272,8 @@ type Collection struct {
 	Total int    `json:"total"`
 	Have  int    `json:"have"`
 	Seen  int    `json:"seen"`
+	// Archived: kept, but out of the sidebar's lists and the add sheets.
+	Archived bool `json:"archived,omitempty"`
 	// The ClickUp task its time is tracked against; nil: none yet.
 	Task *clickup.Task `json:"task,omitempty"`
 }
@@ -279,13 +281,13 @@ type Collection struct {
 func (l *Lib) Collections(ctx context.Context) ([]*Collection, error) {
 	rows, err := l.Pool.Query(ctx, `
 		SELECT c.coll_id, c.coll_name, count(cv.vid_id)::int, count(dv.vid_id)::int,
-		       count(*) FILTER (WHERE uv.usvi_watched)::int
+		       count(*) FILTER (WHERE uv.usvi_watched)::int, c.coll_archived_at IS NOT NULL
 		  FROM collections c
 		  LEFT JOIN collection_videos cv ON cv.coll_id = c.coll_id
 		  LEFT JOIN device_videos dv ON dv.devi_id = $2 AND dv.vid_id = cv.vid_id
 		  LEFT JOIN user_videos uv ON uv.user_id = $1 AND uv.vid_id = cv.vid_id
 		 WHERE c.user_id = $1
-		 GROUP BY c.coll_id, c.coll_name
+		 GROUP BY c.coll_id, c.coll_name, c.coll_archived_at
 		 ORDER BY lower(c.coll_name)`, l.User, l.Device)
 	if err != nil {
 		return nil, err
@@ -294,7 +296,7 @@ func (l *Lib) Collections(ctx context.Context) ([]*Collection, error) {
 	out := []*Collection{}
 	for rows.Next() {
 		var c Collection
-		if err := rows.Scan(&c.ID, &c.Name, &c.Total, &c.Have, &c.Seen); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Total, &c.Have, &c.Seen, &c.Archived); err != nil {
 			return nil, err
 		}
 		out = append(out, &c)

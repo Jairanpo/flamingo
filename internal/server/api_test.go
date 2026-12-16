@@ -364,4 +364,14 @@ func TestCollectMany(t *testing.T) {
 	eq(t, "not bob's", code, http.StatusBadRequest)
 	code, _ = a.do("POST", "/api/collections/add", map[string]any{"collection": id, "videos": []any{}})
 	eq(t, "nothing to add", code, http.StatusBadRequest)
+
+	// Archiving keeps it and its videos; it comes back as it was.
+	archived := func() any { return a.state("")["collections"].([]any)[0].(map[string]any)["archived"] }
+	code, _ = b.do("POST", "/api/collections/archive", map[string]any{"collection": id})
+	eq(t, "not bob's to archive", code, http.StatusBadRequest)
+	code, _ = a.do("POST", "/api/collections/archive", map[string]any{"collection": id})
+	eq(t, "archived", []any{code, archived()}, []any{200, true})
+	eq(t, "videos kept", len(ids(a.state("collection="+strconv.Itoa(int(id.(float64)))))), 3)
+	a.do("POST", "/api/collections/archive", map[string]any{"collection": id, "value": false})
+	eq(t, "back", archived(), nil)
 }

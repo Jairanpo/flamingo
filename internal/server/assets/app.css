@@ -182,7 +182,14 @@ main { padding:20px; flex:1; min-width:0; }
 .flag { position:absolute; left:6px; top:6px; background:rgba(0,0,0,.72);
         color:#fff; font-size:11px; padding:2px 7px; border-radius:4px; }
 .flag.have { background:var(--blush); color:var(--on-accent); }
-.card.watched .thumbwrap img { opacity:.45; }
+/* Watched: the picture goes grey and dark, the card's words step back, so
+   the green tick is the first thing you see. */
+.card.watched .thumbwrap img { filter:grayscale(1) brightness(.45); opacity:1; }
+.card.watched .thumbwrap::before { content:""; position:absolute; inset:0; z-index:1;
+  background:color-mix(in srgb, var(--bg) 35%, transparent); pointer-events:none; }
+.card.watched .meta { opacity:.6; }
+.card.watched { border-color:color-mix(in srgb, var(--ok) 45%, var(--edge)); }
+.card.watched:hover .meta { opacity:1; }
 .card.gone .thumbwrap { background:repeating-linear-gradient(45deg,
     #161b25, #161b25 8px, #1e232e 8px, #1e232e 16px); cursor:default; }
 .card.gone .thumbwrap img, .card.gone .title { opacity:.5; }
@@ -191,7 +198,8 @@ main { padding:20px; flex:1; min-width:0; }
 .flag.seen { left:50%; top:50%; transform:translate(-50%,-50%); width:46px;
              height:46px; padding:0; border-radius:50%; display:grid;
              place-items:center; background:var(--ok); color:var(--on-accent);
-             font-size:26px; font-weight:700; box-shadow:0 2px 10px rgba(0,0,0,.5); }
+             font-size:26px; font-weight:700; z-index:2;
+             box-shadow:0 0 0 4px rgba(0,0,0,.35), 0 0 18px color-mix(in srgb, var(--ok) 70%, transparent); }
 .flag.seen[hidden] { display:none; }
 .card.watched .bar i { background:var(--ok); }
 /* How much of the open channel, playlist or collection you have watched. */

@@ -170,6 +170,21 @@ func (l *Lib) RenameCollection(ctx context.Context, id int32, name string) (Ref,
 	return r, err
 }
 
+// SetCollectionArchived archives a collection, or brings it back. Archived,
+// it keeps its videos and its ClickUp task; it is only out of the way.
+func (l *Lib) SetCollectionArchived(ctx context.Context, id int32, archived bool) error {
+	tag, err := l.Pool.Exec(ctx, `
+		UPDATE collections SET coll_archived_at = CASE WHEN $3 THEN COALESCE(coll_archived_at, now()) END
+		 WHERE coll_id = $1 AND user_id = $2`, id, l.User, archived)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return badInput("unknown collection")
+	}
+	return nil
+}
+
 func (l *Lib) ownCollection(ctx context.Context, tx pgx.Tx, id int32) error {
 	var ok bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM collections WHERE coll_id = $1 AND user_id = $2)`,

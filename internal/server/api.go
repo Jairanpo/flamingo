@@ -122,6 +122,7 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/collections", s.requireUser(s.apiCreateCollection))
 	mux.HandleFunc("POST /api/collections/add", s.requireUser(s.apiCollectMany))
 	mux.HandleFunc("POST /api/collections/rename", s.requireUser(s.apiRenameCollection))
+	mux.HandleFunc("POST /api/collections/archive", s.requireUser(s.apiArchiveCollection))
 	mux.HandleFunc("POST /api/collections/overlap", s.requireUser(s.apiCollectOverlap))
 	mux.HandleFunc("POST /api/shelve", s.requireUser(s.apiShelve))
 	mux.HandleFunc("POST /api/pin", s.requireUser(s.apiPin))
@@ -439,6 +440,18 @@ func (s *Server) apiRenameCollection(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		return map[string]any{"ok": true, "id": ref.ID, "name": ref.Name}, nil
+	})(w, r)
+}
+
+// apiArchiveCollection takes {collection, value}: archived (true, the
+// default) or back in use (false).
+func (s *Server) apiArchiveCollection(w http.ResponseWriter, r *http.Request) {
+	s.withLib(func(ctx context.Context, l *library.Lib, b map[string]any) (any, error) {
+		c, _ := b["collection"].(float64)
+		if err := l.SetCollectionArchived(ctx, int32(c), truthy(b, "value", true)); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true}, nil
 	})(w, r)
 }
 
