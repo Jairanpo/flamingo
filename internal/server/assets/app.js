@@ -191,7 +191,7 @@ function buildPicker(sources, colls) {
   const key = JSON.stringify([sources.map(s => [s.id, s.group, s.topic, s.section,
                                                  s.creator, s.shelved, s.pinned, s.completed,
                                                  s.seen, s.total]),
-                              colls.map(c => [c.id, c.name, c.seen, c.total, c.archived, c.on_hold]),
+                              colls.map(c => [c.id, c.name, c.seen, c.total, c.archived, c.pinned_at]),
                               sideFilter, [...sideOpen], state.source, state.collection,
                               state.all, state.pins.map(p => p.id)]);
   if (key === pickerKey) return;
@@ -243,9 +243,8 @@ function paintSide(sources, colls) {
 
   // Focus: what you are working through, first and never folded, in the
   // order you added it. Its heading is the way home.
-  const rank = new Map(state.pins.map((p, i) => [p.id, i]));
-  const focus = sources.filter(s => s.pinned)
-    .sort((a, b) => (rank.get(a.id) ?? 99) - (rank.get(b.id) ?? 99));
+  // Focus holds sources and collections alike, in the order added.
+  const focus = state.pins.map(p => focusEntity(p.id)).filter(Boolean);
   if (focus.length) {
     const box = el("section", "sfocus");
     const h = el("button", "sfhead" + (activeId() === "" ? " on" : ""));
@@ -257,50 +256,27 @@ function paintSide(sources, colls) {
     for (const s of focus) {
       const done = s.total > 0 && s.seen >= s.total;
       const pct = s.total ? Math.round(100 * s.seen / s.total) : 0;
-      const b = el("button", "sfitem" + (activeId() === "s:" + s.id ? " on" : "") + (done ? " done" : ""));
+      const b = el("button", "sfitem" + (activeId() === focusPick(s) ? " on" : "") + (done ? " done" : ""));
       const top = el("span", "fl");
-      top.append(el("span", "nm", s.kind === "channel" ? `${s.name} — all videos` : s.name),
+      top.append(el("span", "nm", srcLabel(s)),
                  el("span", "ct", done ? "Done ✓" : `${pct}%`));
       const bar = el("span", "fbar"), fill = el("i");
       fill.style.width = `${done ? 100 : pct}%`;
       bar.append(fill);
       b.append(top, bar);
       b.title = `${s.name} — ${s.seen} of ${s.total} watched`;
-      b.onclick = () => pick("s:" + s.id);
+      b.onclick = () => pick(focusPick(s));
       box.append(b);
     }
     tree.append(box);
   }
 
-  // Collections you are still working through: second only to Focus,
-  // open, each with how far along it is. None to finish: no section at all.
   const collDone = c => c.total > 0 && c.seen >= c.total;
-  const pending = colls.filter(c => !c.archived && !c.on_hold && c.total > 0 && !collDone(c) && hit(c.name));
-  if (pending.length) {
-    const box = el("section", "scoll");
-    const h = el("div", "schead");
-    h.append(el("span", "nm", "✦ Collections"), el("span", "ct", `${pending.length} in progress`));
-    box.append(h);
-    for (const c of pending) {
-      const pct = Math.round(100 * c.seen / c.total);
-      const b = el("button", "sfitem" + (activeId() === "c:" + c.id ? " on" : ""));
-      const top = el("span", "fl");
-      top.append(el("span", "nm", c.name), el("span", "ct", `${c.seen}/${c.total}`));
-      const bar = el("span", "fbar"), fill = el("i");
-      fill.style.width = `${pct}%`;
-      bar.append(fill);
-      b.append(top, bar);
-      b.title = `${c.name} — ${c.seen} of ${c.total} watched (${pct}%)`;
-      b.onclick = () => pick("c:" + c.id);
-      box.append(b);
-    }
-    tree.append(box);
-  }
-
   // Backlog: everything tracked that is waiting its turn, collections on
   // hold among it.
   const waiting = sources.filter(s => !s.shelved && !s.pinned && !s.completed);
-  const held = colls.filter(c => !c.archived && c.on_hold && !collDone(c));
+  // Collections not in Focus wait here too, until put in Focus.
+  const held = colls.filter(c => !c.archived && !c.pinned_at && !collDone(c));
   const back = el("section", "sback");
   const bh = el("div", "shead");
   bh.append(el("span", "nm", "Backlog"), el("span", "ct", `${waiting.length + held.length} waiting`));
@@ -310,10 +286,10 @@ function paintSide(sources, colls) {
   // With a Focus, home is its dashboard and Everything its own view.
   out.append(row("Everything", state.pins.length ? "all" : "", {}, 0));
   const heldShown = held.filter(c => hit(c.name));
-  if (heldShown.length && fold("held", "✦ Collections on hold", held.length, 0))
+  if (heldShown.length && fold("held", "✦ Collections", held.length, 0))
     for (const c of heldShown) {
-      const r = row(`⏸ ${c.name}`, "c:" + c.id, c, 1);
-      r.title = `${c.name}: on hold, ${c.seen} of ${c.total} watched`;
+      const r = row(`✦ ${c.name}`, "c:" + c.id, c, 1);
+      r.title = `${c.name}: waiting, ${c.seen} of ${c.total} watched`;
       out.append(r);
     }
 
@@ -380,8 +356,9 @@ function paintSide(sources, colls) {
 
   // The rest of the collections, finished or still empty, stay reachable
   // down here.
-  const rest = colls.filter(c => !c.archived && !pending.includes(c) && !held.includes(c) && hit(c.name));
-  if (rest.length && fold("collections", pending.length ? "Other collections" : "Collections", rest.length, 0))
+  // Finished ones, out of Focus, stay reachable down here.
+  const rest = colls.filter(c => !c.archived && !c.pinned_at && collDone(c) && hit(c.name));
+  if (rest.length && fold("collections", "✓ Finished collections", rest.length, 0))
     for (const c of rest)
       tree.append(row(`${collDone(c) ? "✓ " : ""}${c.name}`, "c:" + c.id, c, 1));
   const archived = colls.filter(c => c.archived && hit(c.name));
@@ -801,12 +778,11 @@ function paintDash() {
   box.hidden = !isHome();
   if (box.hidden) { box.replaceChildren(); dashKey = ""; return; }
   // Unchanged since last time: leave it be rather than redraw every card.
-  const key = JSON.stringify([state.pins, state.pins.map(p =>
-    state.sources.find(x => x.id === p.id))]);
+  const key = JSON.stringify([state.pins, state.pins.map(p => focusEntity(p.id))]);
   if (key === dashKey) return;
   dashKey = key;
   const n = state.pins.length, max = state.maxPins;
-  const items = state.pins.map(p => ({p, s: state.sources.find(x => x.id === p.id)}))
+  const items = state.pins.map(p => ({p, s: focusEntity(p.id)}))
                           .filter(x => x.s);
   let bars = "";
   for (let i = 0; i < max; i++) bars += `<i class="${i < n ? (n >= 4 ? "on warm" : "on") : ""}"></i>`;
@@ -829,7 +805,16 @@ function paintDash() {
 
 const dropFocus = async s => { await post("/api/pin", {source: s.id, value: false}); refresh(); };
 const markDone = async s => { await post("/api/complete", {source: s.id, value: true}); refresh(); };
-const srcLabel = s => s.kind === "channel" ? `${s.name} — all videos` : s.name;
+const srcLabel = s => s.kind === "channel" ? `${s.name} — all videos`
+  : s.kind === "collection" ? `✦ ${s.name}` : s.name;
+// What a Focus id stands for: a source, or a collection as "COLL:<id>",
+// dressed as one so Focus treats both alike.
+function focusEntity(id) {
+  if (!id.startsWith("COLL:")) return state.sources.find(x => x.id === id);
+  const c = state.collections.find(x => `COLL:${x.id}` === id);
+  return c && {id, coll: c.id, kind: "collection", name: c.name, total: c.total, seen: c.seen};
+}
+const focusPick = s => s.kind === "collection" ? "c:" + s.coll : "s:" + s.id;
 
 // One Focus. One you have finished turns green and offers to put itself
 // away in Completed.
@@ -849,7 +834,9 @@ function focusCard(s, p) {
         <div class="facts"><button class="fdone">✓ Mark complete</button>
           <button class="link fdrop" title="Take it off your Focus; it goes back to the backlog">Remove</button></div>
       </div>`;
-    el.querySelector(".fdone").onclick = () => markDone(s);
+    // A collection has no Completed shelf: finished, it just leaves Focus.
+    if (s.kind === "collection") el.querySelector(".fdone").textContent = "✓ Done — off Focus";
+    el.querySelector(".fdone").onclick = () => s.kind === "collection" ? dropFocus(s) : markDone(s);
   } else {
     el.className = "fcard";
     el.innerHTML = `
@@ -866,7 +853,7 @@ function focusCard(s, p) {
     el.querySelector(".fthumb").onclick = () => open_(v, s.id);
   }
   el.querySelector(".nm").textContent = srcLabel(s);
-  el.querySelector(".nm").onclick = () => pick("s:" + s.id);
+  el.querySelector(".nm").onclick = () => pick(focusPick(s));
   el.querySelector(".fdrop").onclick = () => dropFocus(s);
   return el;
 }
@@ -877,7 +864,7 @@ function paintCont() {
   const p = state.pins.find(p => p.next);
   b.hidden = !p;
   if (!p) return;
-  const s = state.sources.find(x => x.id === p.id);
+  const s = focusEntity(p.id);
   $("#contt").textContent = p.next.title;
   b.title = `Play the next one in ${s ? s.name : "your Focus"}`;
   b.onclick = () => open_(p.next, p.id);
@@ -894,7 +881,7 @@ function paintViewbar() {
   const coll = !src && state.collection &&
     state.collections.find(c => String(c.id) === String(state.collection));
   $("#vbname").textContent = src ? `${glyph(src)} ${src.name}`
-                           : coll ? `✦ ${coll.name}${coll.archived ? " · archived" : coll.on_hold ? " · on hold" : ""}`
+                           : coll ? `✦ ${coll.name}${coll.archived ? " · archived" : ""}`
                            : state.topic ? `◈ ${state.topic}` : "Everything";
   // A playlist's Flamingo name can differ from YouTube's; hovering tells.
   $("#vbname").title = src && src.youtube && src.youtube !== src.name
@@ -908,13 +895,19 @@ function paintViewbar() {
     ab.title = coll.archived ? "Bring it back to the sidebar and the add-to-collection lists"
       : "Put it away: out of the sidebar lists, its videos and ClickUp task kept";
   }
-  // On hold: down to the backlog, out of the Collections box, until resumed.
+  // Focus, as for a source: the one place for what you are working on.
   const hb = $("#collhold");
-  hb.hidden = !coll || coll.archived;
+  hb.hidden = !coll;
   if (coll) {
-    hb.textContent = coll.on_hold ? "▶ Resume" : "⏸ On hold";
-    hb.title = coll.on_hold ? "Put it back in progress, in the Collections box"
-      : "Not now: it waits in the backlog, out of the Collections box, until you resume it";
+    const n = state.pins.length, max = state.maxPins, inF = !!coll.pinned_at;
+    const full = !inF && n >= max;
+    hb.textContent = inF ? `Remove from Focus · ${n} of ${max}`
+                   : full ? `◎ Focus is full · ${n} of ${max}` : `◎ Move to Focus · ${n} of ${max} used`;
+    hb.className = "vbtn " + (inF ? "quiet" : "pin") + (!inF && n >= 3 ? " strain" : "");
+    hb.disabled = full;
+    hb.title = inF ? "Take it off your Focus; it goes back to the backlog"
+             : full ? `${max} in Focus already — finish one first`
+             : `Adding it makes ${n + 1}. ${LEVELS[Math.min(n + 1, LEVELS.length - 1)]}`;
   }
   // A collection is tracked like a source, under its own task.
   paintVbTask(src || (coll && {...coll, id: collSource()}));
@@ -2631,9 +2624,9 @@ $("#collhold").onclick = async () => {
   const coll = state.collections.find(c => String(c.id) === String(state.collection));
   if (!coll) return;
   try {
-    await post("/api/collections/hold", {collection: coll.id, value: !coll.on_hold});
-    coll.on_hold = !coll.on_hold;
-    if (coll.on_hold) { sideOpen.add("held"); saveSideOpen(); }
+    await post("/api/pin", {source: `COLL:${coll.id}`, value: !coll.pinned_at});
+    if (coll.pinned_at) { sideOpen.add("held"); saveSideOpen(); }
+    pickerKey = "";
     refresh();
   } catch (e) { alert(e.message); }
 };

@@ -375,11 +375,19 @@ func TestCollectMany(t *testing.T) {
 	a.do("POST", "/api/collections/archive", map[string]any{"collection": id, "value": false})
 	eq(t, "back", archived(), nil)
 
-	onHold := func() any { return a.state("")["collections"].([]any)[0].(map[string]any)["on_hold"] }
-	code, _ = b.do("POST", "/api/collections/hold", map[string]any{"collection": id})
-	eq(t, "not bob's to hold", code, http.StatusBadRequest)
-	code, _ = a.do("POST", "/api/collections/hold", map[string]any{"collection": id})
-	eq(t, "on hold", []any{code, onHold()}, []any{200, true})
-	a.do("POST", "/api/collections/hold", map[string]any{"collection": id, "value": false})
-	eq(t, "in progress again", onHold(), nil)
+	// Focus holds collections too, as "COLL:<id>", under the same limit.
+	cs := "COLL:" + strconv.Itoa(int(id.(float64)))
+	pinned := func() []any {
+		var ids []any
+		for _, p := range a.state("")["pins"].([]any) {
+			ids = append(ids, p.(map[string]any)["id"])
+		}
+		return ids
+	}
+	code, _ = b.do("POST", "/api/pin", map[string]any{"source": cs})
+	eq(t, "not bob's to focus", code, http.StatusBadRequest)
+	code, _ = a.do("POST", "/api/pin", map[string]any{"source": cs})
+	eq(t, "in focus", []any{code, pinned()}, []any{200, []any{cs}})
+	a.do("POST", "/api/pin", map[string]any{"source": cs, "value": false})
+	eq(t, "back to the backlog", pinned(), []any(nil))
 }

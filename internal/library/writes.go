@@ -174,23 +174,9 @@ func (l *Lib) RenameCollection(ctx context.Context, id int32, name string) (Ref,
 // it keeps its videos and its ClickUp task; it is only out of the way.
 func (l *Lib) SetCollectionArchived(ctx context.Context, id int32, archived bool) error {
 	tag, err := l.Pool.Exec(ctx, `
-		UPDATE collections SET coll_archived_at = CASE WHEN $3 THEN COALESCE(coll_archived_at, now()) END
+		UPDATE collections SET coll_archived_at = CASE WHEN $3 THEN COALESCE(coll_archived_at, now()) END,
+		       coll_pinned_at = CASE WHEN $3 THEN NULL ELSE coll_pinned_at END
 		 WHERE coll_id = $1 AND user_id = $2`, id, l.User, archived)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return badInput("unknown collection")
-	}
-	return nil
-}
-
-// SetCollectionOnHold sends a collection to wait in the backlog, or puts it
-// back in progress. Nothing else about it changes.
-func (l *Lib) SetCollectionOnHold(ctx context.Context, id int32, hold bool) error {
-	tag, err := l.Pool.Exec(ctx, `
-		UPDATE collections SET coll_on_hold_at = CASE WHEN $3 THEN COALESCE(coll_on_hold_at, now()) END
-		 WHERE coll_id = $1 AND user_id = $2`, id, l.User, hold)
 	if err != nil {
 		return err
 	}
@@ -348,8 +334,12 @@ func (l *Lib) SetShelved(ctx context.Context, id string, value bool) error {
 	})
 }
 
-// SetPinned pins or unpins a source; the cap counts every kind of source.
+// SetPinned puts a source, or a collection ("COLL:<id>"), in Focus or
+// takes it out; the cap counts both.
 func (l *Lib) SetPinned(ctx context.Context, id string, value bool) error {
+	if coll, ok := collOf(id); ok {
+		return l.setCollectionPinned(ctx, coll, value)
+	}
 	_, _, prefix, _ := sourceTable(id)
 	return pgx.BeginFunc(ctx, l.Pool, func(tx pgx.Tx) error {
 		if !value {
@@ -360,8 +350,7 @@ func (l *Lib) SetPinned(ctx context.Context, id string, value bool) error {
 			return err
 		}
 		var n int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM user_sources($1) WHERE src_pinned_at IS NOT NULL AND src_id <> $2`,
-			l.User, id).Scan(&n); err != nil {
+		if err := tx.QueryRow(ctx, pinnedCount, l.User, id, 0).Scan(&n); err != nil {
 			return err
 		}
 		if n >= MaxPins {
@@ -374,6 +363,41 @@ func (l *Lib) SetPinned(ctx context.Context, id string, value bool) error {
 		// Back to Focus from Completed: it is no longer finished.
 		return l.updateSource(ctx, tx, id, prefix+`_pinned_at = COALESCE(`+prefix+`_pinned_at, now()), `+
 			prefix+`_completed_at = NULL`)
+	})
+}
+
+// pinnedCount is how many places in Focus are taken, sources and
+// collections alike, leaving out the one being pinned ($2 or $3).
+const pinnedCount = `
+	SELECT (SELECT count(*) FROM user_sources($1) WHERE src_pinned_at IS NOT NULL AND src_id <> $2)
+	     + (SELECT count(*) FROM collections
+	         WHERE user_id = $1 AND coll_pinned_at IS NOT NULL AND coll_archived_at IS NULL AND coll_id <> $3)`
+
+func (l *Lib) setCollectionPinned(ctx context.Context, id int32, value bool) error {
+	return pgx.BeginFunc(ctx, l.Pool, func(tx pgx.Tx) error {
+		if err := l.ownCollection(ctx, tx, id); err != nil {
+			return err
+		}
+		if !value {
+			_, err := tx.Exec(ctx, `UPDATE collections SET coll_pinned_at = NULL
+				 WHERE coll_id = $1 AND user_id = $2`, id, l.User)
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE user_id = $1 FOR UPDATE`, l.User); err != nil {
+			return err
+		}
+		var n int
+		if err := tx.QueryRow(ctx, pinnedCount, l.User, "", id).Scan(&n); err != nil {
+			return err
+		}
+		if n >= MaxPins {
+			return badInput(fmt.Sprintf("%d in Focus already — finish one first", MaxPins))
+		}
+		// An archived collection comes back to use when put in Focus.
+		_, err := tx.Exec(ctx, `UPDATE collections SET coll_pinned_at = COALESCE(coll_pinned_at, now()),
+			       coll_archived_at = NULL
+			 WHERE coll_id = $1 AND user_id = $2`, id, l.User)
+		return err
 	})
 }
 

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -123,7 +124,6 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/collections/add", s.requireUser(s.apiCollectMany))
 	mux.HandleFunc("POST /api/collections/rename", s.requireUser(s.apiRenameCollection))
 	mux.HandleFunc("POST /api/collections/archive", s.requireUser(s.apiArchiveCollection))
-	mux.HandleFunc("POST /api/collections/hold", s.requireUser(s.apiHoldCollection))
 	mux.HandleFunc("POST /api/collections/overlap", s.requireUser(s.apiCollectOverlap))
 	mux.HandleFunc("POST /api/shelve", s.requireUser(s.apiShelve))
 	mux.HandleFunc("POST /api/pin", s.requireUser(s.apiPin))
@@ -306,26 +306,46 @@ func (s *Server) apiState(w http.ResponseWriter, r *http.Request) {
 
 	// The home dashboard: each pin with the next video to watch and the three
 	// after it, oldest pin first.
-	var pinned []*library.Source
+	var pinnedSrcs []*library.Source
 	for _, src := range srcs {
 		if src.Pinned {
-			pinned = append(pinned, src)
+			pinnedSrcs = append(pinnedSrcs, src)
 		}
 	}
-	sortPins(pinned)
+	// Collections in Focus sit among the sources, as "COLL:<id>".
+	type pinned struct {
+		id   string
+		coll int32
+		at   int64
+	}
+	var order []pinned
+	for _, p := range pinnedSrcs {
+		order = append(order, pinned{id: p.ID, at: *p.PinnedAt})
+	}
+	for _, c := range colls {
+		if c.PinnedAt != nil && !c.Archived {
+			order = append(order, pinned{id: library.CollSource(c.ID), coll: c.ID, at: *c.PinnedAt})
+		}
+	}
+	sort.SliceStable(order, func(i, j int) bool { return order[i].at < order[j].at })
 	pins := []pinJSON{}
-	for _, p := range pinned {
-		sort, err := l.SortFor(ctx, p.ID, 0)
+	for _, p := range order {
+		src := p.id
+		if p.coll != 0 {
+			src = ""
+		}
+		so, err := l.SortFor(ctx, src, p.coll)
 		if err != nil {
 			s.failErr(w, err)
 			return
 		}
-		next, err := l.Videos(ctx, library.Query{Source: p.ID, Unwatched: true, Limit: 4, Sort: sort, Seed: q.Seed})
+		next, err := l.Videos(ctx, library.Query{Source: src, Collection: p.coll, Unwatched: true,
+			Limit: 4, Sort: so, Seed: q.Seed})
 		if err != nil {
 			s.failErr(w, err)
 			return
 		}
-		pj := pinJSON{ID: p.ID, After: []*library.Video{}}
+		pj := pinJSON{ID: p.id, After: []*library.Video{}}
 		if len(next) > 0 {
 			pj.Next, pj.After = next[0], next[1:]
 		}
@@ -358,14 +378,6 @@ func (s *Server) apiState(w http.ResponseWriter, r *http.Request) {
 		"pins":        pins,
 		"max_pins":    library.MaxPins,
 	})
-}
-
-func sortPins(ps []*library.Source) {
-	for i := 1; i < len(ps); i++ {
-		for j := i; j > 0 && *ps[j].PinnedAt < *ps[j-1].PinnedAt; j-- {
-			ps[j], ps[j-1] = ps[j-1], ps[j]
-		}
-	}
 }
 
 func (s *Server) apiCollectionsFor(w http.ResponseWriter, r *http.Request) {
@@ -453,18 +465,6 @@ func (s *Server) apiArchiveCollection(w http.ResponseWriter, r *http.Request) {
 	s.withLib(func(ctx context.Context, l *library.Lib, b map[string]any) (any, error) {
 		c, _ := b["collection"].(float64)
 		if err := l.SetCollectionArchived(ctx, int32(c), truthy(b, "value", true)); err != nil {
-			return nil, err
-		}
-		return map[string]any{"ok": true}, nil
-	})(w, r)
-}
-
-// apiHoldCollection takes {collection, value}: on hold in the backlog
-// (true, the default) or back in progress (false).
-func (s *Server) apiHoldCollection(w http.ResponseWriter, r *http.Request) {
-	s.withLib(func(ctx context.Context, l *library.Lib, b map[string]any) (any, error) {
-		c, _ := b["collection"].(float64)
-		if err := l.SetCollectionOnHold(ctx, int32(c), truthy(b, "value", true)); err != nil {
 			return nil, err
 		}
 		return map[string]any{"ok": true}, nil
