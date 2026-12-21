@@ -191,7 +191,7 @@ function buildPicker(sources, colls) {
   const key = JSON.stringify([sources.map(s => [s.id, s.group, s.topic, s.section,
                                                  s.creator, s.shelved, s.pinned, s.completed,
                                                  s.seen, s.total]),
-                              colls.map(c => [c.id, c.name, c.seen, c.total, c.archived]),
+                              colls.map(c => [c.id, c.name, c.seen, c.total, c.archived, c.on_hold]),
                               sideFilter, [...sideOpen], state.source, state.collection,
                               state.all, state.pins.map(p => p.id)]);
   if (key === pickerKey) return;
@@ -275,11 +275,11 @@ function paintSide(sources, colls) {
   // Collections you are still working through: second only to Focus,
   // open, each with how far along it is. None to finish: no section at all.
   const collDone = c => c.total > 0 && c.seen >= c.total;
-  const pending = colls.filter(c => !c.archived && c.total > 0 && !collDone(c) && hit(c.name));
+  const pending = colls.filter(c => !c.archived && !c.on_hold && c.total > 0 && !collDone(c) && hit(c.name));
   if (pending.length) {
     const box = el("section", "scoll");
     const h = el("div", "schead");
-    h.append(el("span", "nm", "✦ Collections"), el("span", "ct", `${pending.length} to finish`));
+    h.append(el("span", "nm", "✦ Collections"), el("span", "ct", `${pending.length} in progress`));
     box.append(h);
     for (const c of pending) {
       const pct = Math.round(100 * c.seen / c.total);
@@ -297,16 +297,25 @@ function paintSide(sources, colls) {
     tree.append(box);
   }
 
-  // Backlog: everything tracked that is waiting its turn.
+  // Backlog: everything tracked that is waiting its turn, collections on
+  // hold among it.
   const waiting = sources.filter(s => !s.shelved && !s.pinned && !s.completed);
+  const held = colls.filter(c => !c.archived && c.on_hold && !collDone(c));
   const back = el("section", "sback");
   const bh = el("div", "shead");
-  bh.append(el("span", "nm", "Backlog"), el("span", "ct", `${waiting.length} waiting`));
+  bh.append(el("span", "nm", "Backlog"), el("span", "ct", `${waiting.length + held.length} waiting`));
   back.append(bh);
   tree.append(back);
   out = back;
   // With a Focus, home is its dashboard and Everything its own view.
   out.append(row("Everything", state.pins.length ? "all" : "", {}, 0));
+  const heldShown = held.filter(c => hit(c.name));
+  if (heldShown.length && fold("held", "✦ Collections on hold", held.length, 0))
+    for (const c of heldShown) {
+      const r = row(`⏸ ${c.name}`, "c:" + c.id, c, 1);
+      r.title = `${c.name}: on hold, ${c.seen} of ${c.total} watched`;
+      out.append(r);
+    }
 
   // Group waiting sources by creator (the server sends them already
   // ordered), then creators by topic.
@@ -371,7 +380,7 @@ function paintSide(sources, colls) {
 
   // The rest of the collections, finished or still empty, stay reachable
   // down here.
-  const rest = colls.filter(c => !c.archived && !pending.includes(c) && hit(c.name));
+  const rest = colls.filter(c => !c.archived && !pending.includes(c) && !held.includes(c) && hit(c.name));
   if (rest.length && fold("collections", pending.length ? "Other collections" : "Collections", rest.length, 0))
     for (const c of rest)
       tree.append(row(`${collDone(c) ? "✓ " : ""}${c.name}`, "c:" + c.id, c, 1));
@@ -885,7 +894,7 @@ function paintViewbar() {
   const coll = !src && state.collection &&
     state.collections.find(c => String(c.id) === String(state.collection));
   $("#vbname").textContent = src ? `${glyph(src)} ${src.name}`
-                           : coll ? `✦ ${coll.name}${coll.archived ? " · archived" : ""}`
+                           : coll ? `✦ ${coll.name}${coll.archived ? " · archived" : coll.on_hold ? " · on hold" : ""}`
                            : state.topic ? `◈ ${state.topic}` : "Everything";
   // A playlist's Flamingo name can differ from YouTube's; hovering tells.
   $("#vbname").title = src && src.youtube && src.youtube !== src.name
@@ -898,6 +907,14 @@ function paintViewbar() {
     ab.textContent = coll.archived ? "↺ Unarchive" : "Archive";
     ab.title = coll.archived ? "Bring it back to the sidebar and the add-to-collection lists"
       : "Put it away: out of the sidebar lists, its videos and ClickUp task kept";
+  }
+  // On hold: down to the backlog, out of the Collections box, until resumed.
+  const hb = $("#collhold");
+  hb.hidden = !coll || coll.archived;
+  if (coll) {
+    hb.textContent = coll.on_hold ? "▶ Resume" : "⏸ On hold";
+    hb.title = coll.on_hold ? "Put it back in progress, in the Collections box"
+      : "Not now: it waits in the backlog, out of the Collections box, until you resume it";
   }
   // A collection is tracked like a source, under its own task.
   paintVbTask(src || (coll && {...coll, id: collSource()}));
@@ -2607,6 +2624,16 @@ $("#collarchive").onclick = async () => {
     coll.archived = !coll.archived;
     if (coll.archived) { sideOpen.add("archived"); saveSideOpen(); }
     pickerKey = "";
+    refresh();
+  } catch (e) { alert(e.message); }
+};
+$("#collhold").onclick = async () => {
+  const coll = state.collections.find(c => String(c.id) === String(state.collection));
+  if (!coll) return;
+  try {
+    await post("/api/collections/hold", {collection: coll.id, value: !coll.on_hold});
+    coll.on_hold = !coll.on_hold;
+    if (coll.on_hold) { sideOpen.add("held"); saveSideOpen(); }
     refresh();
   } catch (e) { alert(e.message); }
 };

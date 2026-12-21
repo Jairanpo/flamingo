@@ -374,4 +374,12 @@ func TestCollectMany(t *testing.T) {
 	eq(t, "videos kept", len(ids(a.state("collection="+strconv.Itoa(int(id.(float64)))))), 3)
 	a.do("POST", "/api/collections/archive", map[string]any{"collection": id, "value": false})
 	eq(t, "back", archived(), nil)
+
+	onHold := func() any { return a.state("")["collections"].([]any)[0].(map[string]any)["on_hold"] }
+	code, _ = b.do("POST", "/api/collections/hold", map[string]any{"collection": id})
+	eq(t, "not bob's to hold", code, http.StatusBadRequest)
+	code, _ = a.do("POST", "/api/collections/hold", map[string]any{"collection": id})
+	eq(t, "on hold", []any{code, onHold()}, []any{200, true})
+	a.do("POST", "/api/collections/hold", map[string]any{"collection": id, "value": false})
+	eq(t, "in progress again", onHold(), nil)
 }
