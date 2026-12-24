@@ -46,6 +46,7 @@ var Sorts = []struct{ Key, Label string }{
 	{"newest", "Newest first"},
 	{"oldest", "Oldest first"},
 	{"added", "Recently added"},
+	{"played", "Latest listened"},
 	{"title", "Title A–Z"},
 	{"longest", "Longest first"},
 	{"shortest", "Shortest first"},

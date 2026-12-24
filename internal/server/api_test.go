@@ -162,10 +162,13 @@ func TestLibraryAPI(t *testing.T) {
 		t.Fatalf("star: %d %v", code, r)
 	}
 	a.do("POST", "/api/watched/"+tV2, map[string]any{"value": 1})
-	a.do("POST", "/api/progress/"+tV3, map[string]any{"value": 42.5})
+	if code, r := a.do("POST", "/api/progress/"+tV3, map[string]any{"value": 42.5}); code != 200 {
+		t.Fatalf("progress: %d %v", code, r)
+	}
 	eq(t, "starred", ids(a.state("starred=1")), []string{tV2})
 	eq(t, "bob sees no star", ids(b.state("starred=1")), []string(nil))
 	eq(t, "unwatched", ids(a.state("unwatched=1")), []string{tV1, tV3})
+	eq(t, "latest listened", ids(a.state("sort=played")), []string{tV3, tV2, tV1})
 	if code, r := a.do("POST", "/api/watched/"+tV2, nil); code != 200 || r["watched"] != false {
 		t.Errorf("watched toggles back: %v", r)
 	}

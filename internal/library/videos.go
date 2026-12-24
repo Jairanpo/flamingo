@@ -100,6 +100,7 @@ var explicitOrder = map[string]string{
 	"newest":   "(v.vid_published_on IS NULL), v.vid_published_on DESC",
 	"oldest":   "(v.vid_published_on IS NULL), v.vid_published_on ASC",
 	"added":    "v.vid_created_at DESC",
+	"played":   "(uv.usvi_played_at IS NULL), uv.usvi_played_at DESC",
 	"title":    "lower(v.vid_title) COLLATE \"C\" ASC",
 	"longest":  "(v.vid_duration_seconds IS NULL), v.vid_duration_seconds DESC",
 	"shortest": "(v.vid_duration_seconds IS NULL), v.vid_duration_seconds ASC",

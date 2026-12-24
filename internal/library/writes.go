@@ -54,10 +54,12 @@ func (l *Lib) ToggleStar(ctx context.Context, vid string) (bool, error) {
 func (l *Lib) SetWatched(ctx context.Context, vid string, value *bool) (bool, error) {
 	// Inside one UPDATE every expression sees the old row, so "NOT
 	// usvi_watched" is the new value in both places.
-	set := `usvi_watched = NOT usvi_watched, usvi_watched_at = CASE WHEN NOT usvi_watched THEN now() END`
+	set := `usvi_watched = NOT usvi_watched, usvi_watched_at = CASE WHEN NOT usvi_watched THEN now() END,
+		usvi_played_at = CASE WHEN NOT usvi_watched THEN now() ELSE usvi_played_at END`
 	var args []any
 	if value != nil {
-		set, args = `usvi_watched = $3, usvi_watched_at = CASE WHEN $3 THEN now() END`, []any{*value}
+		set, args = `usvi_watched = $3, usvi_watched_at = CASE WHEN $3 THEN now() END,
+			usvi_played_at = CASE WHEN $3 THEN now() ELSE usvi_played_at END`, []any{*value}
 	}
 	if err := l.userVideo(ctx, vid, set, args...); err != nil {
 		return false, err
@@ -86,7 +88,9 @@ func (l *Lib) SetHidden(ctx context.Context, vid string, value *bool) (bool, err
 }
 
 func (l *Lib) SetProgress(ctx context.Context, vid string, seconds float64) error {
-	return l.userVideo(ctx, vid, `usvi_progress_seconds = $3`, max(seconds, 0))
+	// Saving a position means it was just playing; a reset to 0 does not.
+	return l.userVideo(ctx, vid, `usvi_progress_seconds = $3,
+		usvi_played_at = CASE WHEN $4 THEN now() ELSE usvi_played_at END`, max(seconds, 0), seconds > 0)
 }
 
 // --- marks ------------------------------------------------------------------
