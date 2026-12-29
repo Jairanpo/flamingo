@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -89,7 +90,11 @@ func (r Runner) base() []string {
 	// addresses that lead nowhere, and yt-dlp tries each one for ~20 s
 	// before IPv4: every listing then looks hung. extra_args: ["-6"] undoes it.
 	if !hasIP {
-		args = append(args, "--force-ipv4")
+		if preferIPv6() {
+			args = append(args, "--force-ipv6")
+		} else {
+			args = append(args, "--force-ipv4")
+		}
 	}
 	return append(args, r.ExtraArgs...)
 }
@@ -124,8 +129,17 @@ func (r Runner) lines(ctx context.Context, args ...string) ([]map[string]any, st
 	}
 	if len(out) == 0 && BotCheck(stderr.String()) {
 		if v6, ok := r.overIPv6(); ok {
-			return v6.lines(ctx, args...)
+			out, msg, err := v6.lines(ctx, args...)
+			if err == nil && len(out) > 0 {
+				ipv6Worked()
+			}
+			return out, msg, err
 		}
+	}
+	if len(out) == 0 && preferIPv6() && ipv6Unreachable(stderr.String()) {
+		// IPv6 stopped leading anywhere: back to IPv4 for everyone.
+		ipv6Failed()
+		return r.lines(ctx, args...)
 	}
 	return out, stderr.String(), nil
 }
@@ -140,6 +154,9 @@ func BotCheck(msg string) bool {
 // overIPv6 is the runner for a second try over IPv6, after a bot check over
 // the IPv4 base() picks by default. Not when extra_args chose an IP family.
 func (r Runner) overIPv6() (Runner, bool) {
+	if preferIPv6() {
+		return r, false // that was IPv6 already
+	}
 	for _, a := range r.ExtraArgs {
 		if a == "-6" || a == "--force-ipv6" || a == "-4" || a == "--force-ipv4" {
 			return r, false
@@ -546,4 +563,26 @@ func showLists(ctx context.Context, url string) []BrowseItem {
 	}
 	walk(data)
 	return found
+}
+
+// After a bot check over IPv4 that IPv6 got past, every yt-dlp of this
+// process goes straight to IPv6 for a while: asking IPv4 first costs a
+// couple of seconds per video, just to be refused again.
+const ipv6Stays = 6 * time.Hour
+
+var ipv6Until atomic.Int64 // unix nanoseconds; 0: IPv4 first
+
+func preferIPv6() bool { return time.Now().UnixNano() < ipv6Until.Load() }
+func ipv6Worked()      { ipv6Until.Store(time.Now().Add(ipv6Stays).UnixNano()) }
+func ipv6Failed()      { ipv6Until.Store(0) }
+
+func ipv6Unreachable(msg string) bool {
+	m := strings.ToLower(msg)
+	for _, k := range []string{"network is unreachable", "no route to host", "timed out",
+		"address family", "cannot assign requested address", "connection refused"} {
+		if strings.Contains(m, k) {
+			return true
+		}
+	}
+	return false
 }

@@ -80,7 +80,11 @@ func TestNeedsSignIn(t *testing.T) {
 func TestBotCheckTriesIPv6(t *testing.T) {
 	dir := t.TempDir()
 	fake := filepath.Join(dir, "yt-dlp")
+	runs := filepath.Join(dir, "runs")
+	ipv6Failed()
+	t.Cleanup(ipv6Failed)
 	script := `#!/bin/sh
+echo run >> ` + runs + `
 for a in "$@"; do
   if [ "$a" = "--force-ipv6" ]; then
     echo '{"duration": 60, "formats": [{"url": "v", "ext": "mp4", "protocol": "https", "vcodec": "avc1.4d401f", "acodec": "none", "height": 720}], "requested_formats": [{"url": "v", "vcodec": "avc1.4d401f", "acodec": "none"}, {"url": "a", "vcodec": "none", "acodec": "mp4a.40.2"}]}'
@@ -98,6 +102,14 @@ exit 1
 	if err != nil || st.Videos[720].URL != "v" {
 		t.Fatalf("over IPv6: %v %+v", err, st)
 	}
+	// IPv6 is remembered: the next video skips the IPv4 refusal.
+	if _, err := (Runner{Path: fake}).Stream(ctx, "aaaaaaaaaa2", 720); err != nil {
+		t.Fatalf("second video: %v", err)
+	}
+	if b, _ := os.ReadFile(runs); strings.Count(string(b), "run") != 3 {
+		t.Fatalf("yt-dlp ran %d times, want 2 then 1", strings.Count(string(b), "run"))
+	}
+	ipv6Failed()
 	_, err = Runner{Path: fake, ExtraArgs: []string{"-4"}}.Stream(ctx, "aaaaaaaaaa1", 720)
 	if err == nil || !strings.Contains(err.Error(), "not a bot") || errors.Is(err, ErrNoSignIn) {
 		t.Fatalf("pinned to IPv4: %v", err)

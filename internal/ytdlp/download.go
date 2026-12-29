@@ -66,7 +66,13 @@ func (r Runner) Download(ctx context.Context, vid, mediaDir string, audio bool, 
 		if v6, ok := r.overIPv6(); ok {
 			r = v6 // and so for the signed-in try below too
 			path, err = r.download(ctx, vid, mediaDir, audio, height, progress)
+			if err == nil {
+				ipv6Worked()
+			}
 		}
+	} else if err != nil && ctx.Err() == nil && preferIPv6() && ipv6Unreachable(err.Error()) {
+		ipv6Failed()
+		path, err = r.download(ctx, vid, mediaDir, audio, height, progress)
 	}
 	if err == nil || ctx.Err() != nil || !NeedsSignIn(err.Error()) {
 		return path, err
