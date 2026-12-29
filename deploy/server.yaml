@@ -20,8 +20,9 @@ auth:
 
 ytdlp:
   path: yt-dlp
-  # yt-dlp runs IPv4-only by default (see ytdlp.Runner.base); add "-6"
-  # here for a network where IPv6 is the one that works.
+  # yt-dlp runs IPv4-only by default (see ytdlp.Runner.base), and tries
+  # IPv6 once when YouTube's bot check stops it. "-6" here: IPv6 always;
+  # "-4": never IPv6.
   extra_args: []
   stream_max_height: 1080   # the quality a stream starts at
   # Your YouTube sign-in (scripts/youtube-cookies.sh), used only for videos

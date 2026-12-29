@@ -62,6 +62,12 @@ type Progress func(fraction *float64, detail string)
 // returns the file's path. height caps the picture (0: the best there is).
 func (r Runner) Download(ctx context.Context, vid, mediaDir string, audio bool, height int, progress Progress) (string, error) {
 	path, err := r.download(ctx, vid, mediaDir, audio, height, progress)
+	if err != nil && ctx.Err() == nil && BotCheck(err.Error()) {
+		if v6, ok := r.overIPv6(); ok {
+			r = v6 // and so for the signed-in try below too
+			path, err = r.download(ctx, vid, mediaDir, audio, height, progress)
+		}
+	}
 	if err == nil || ctx.Err() != nil || !NeedsSignIn(err.Error()) {
 		return path, err
 	}

@@ -58,6 +58,13 @@ services:
       timeout: 3s
       retries: 3
 
+# IPv6 out to the internet as well (Docker 27+ picks a private range and
+# shares this computer's address). YouTube can flag a home's IPv4 with its
+# bot check while its IPv6 is fine; yt-dlp then tries again over IPv6.
+networks:
+  default:
+    enable_ipv6: true
+
 secrets:
   flamingo_key:
     file: ./flamingo_key

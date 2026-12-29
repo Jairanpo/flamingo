@@ -74,3 +74,32 @@ func TestNeedsSignIn(t *testing.T) {
 		}
 	}
 }
+
+// YouTube's bot check over IPv4 while IPv6 is fine: a second try over
+// IPv6 plays it, unless extra_args pinned an IP family.
+func TestBotCheckTriesIPv6(t *testing.T) {
+	dir := t.TempDir()
+	fake := filepath.Join(dir, "yt-dlp")
+	script := `#!/bin/sh
+for a in "$@"; do
+  if [ "$a" = "--force-ipv6" ]; then
+    echo '{"duration": 60, "formats": [{"url": "v", "ext": "mp4", "protocol": "https", "vcodec": "avc1.4d401f", "acodec": "none", "height": 720}], "requested_formats": [{"url": "v", "vcodec": "avc1.4d401f", "acodec": "none"}, {"url": "a", "vcodec": "none", "acodec": "mp4a.40.2"}]}'
+    exit 0
+  fi
+done
+echo "ERROR: [youtube] x: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication." >&2
+exit 1
+`
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	st, err := Runner{Path: fake}.Stream(ctx, "aaaaaaaaaa1", 720)
+	if err != nil || st.Videos[720].URL != "v" {
+		t.Fatalf("over IPv6: %v %+v", err, st)
+	}
+	_, err = Runner{Path: fake, ExtraArgs: []string{"-4"}}.Stream(ctx, "aaaaaaaaaa1", 720)
+	if err == nil || !strings.Contains(err.Error(), "not a bot") || errors.Is(err, ErrNoSignIn) {
+		t.Fatalf("pinned to IPv4: %v", err)
+	}
+}

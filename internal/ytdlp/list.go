@@ -122,7 +122,32 @@ func (r Runner) lines(ctx context.Context, args ...string) ([]map[string]any, st
 			out = append(out, m)
 		}
 	}
+	if len(out) == 0 && BotCheck(stderr.String()) {
+		if v6, ok := r.overIPv6(); ok {
+			return v6.lines(ctx, args...)
+		}
+	}
 	return out, stderr.String(), nil
+}
+
+// BotCheck: YouTube wants this connection to prove it is not a bot. It
+// judges each address on its own, so a home's IPv4 can be flagged while
+// its IPv6 is fine (seen 2026-12-29).
+func BotCheck(msg string) bool {
+	return strings.Contains(strings.ToLower(msg), "not a bot")
+}
+
+// overIPv6 is the runner for a second try over IPv6, after a bot check over
+// the IPv4 base() picks by default. Not when extra_args chose an IP family.
+func (r Runner) overIPv6() (Runner, bool) {
+	for _, a := range r.ExtraArgs {
+		if a == "-6" || a == "--force-ipv6" || a == "-4" || a == "--force-ipv4" {
+			return r, false
+		}
+	}
+	out := r
+	out.ExtraArgs = append(append([]string{}, r.ExtraArgs...), "--force-ipv6")
+	return out, true
 }
 
 func (r Runner) flat(ctx context.Context, url string, end int, extra ...string) ([]map[string]any, string, error) {

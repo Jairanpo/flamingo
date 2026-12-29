@@ -71,12 +71,13 @@ func (r Runner) signedIn() (Runner, func(), error) {
 
 // signInHint turns a "needs a sign-in" failure into what to do about it.
 func (r Runner) signInHint(vid, msg string, tried bool) error {
-	if strings.Contains(strings.ToLower(msg), "not a bot") {
+	if BotCheck(msg) {
 		// Not about this video: YouTube is wary of this connection for a
 		// while (many requests in a row, or an old yt-dlp).
 		return fmt.Errorf("yt-dlp %s: YouTube is asking this connection to prove it is not a bot. "+
-			"It usually passes on its own: try again in an hour. If it keeps happening, update "+
-			"yt-dlp (YTDLP_VERSION in deploy/Dockerfile) and redeploy", vid)
+			"Flamingo tried IPv4 and IPv6 (when the server has it). It usually passes on its own: "+
+			"try again in an hour. If it keeps happening, update yt-dlp (YTDLP_VERSION in "+
+			"deploy/Dockerfile) and redeploy", vid)
 	}
 	if tried {
 		return fmt.Errorf("yt-dlp %s: %s — your YouTube sign-in could not open it either "+
