@@ -31,11 +31,21 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 FROM debian:bookworm-slim
 # yt-dlp's standalone build, pinned and checked against the release's own
 # checksum list. YouTube changes often: bump the version when listings break.
-ARG YTDLP_VERSION=2026.11.23
+# Deno is the JavaScript runtime yt-dlp needs to answer YouTube's player
+# challenges; without it YouTube hands out fewer formats and more "Sign in
+# to confirm you're not a bot".
+ARG YTDLP_VERSION=2026.12.12
+ARG DENO_VERSION=2.9.9
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl \
+ && apt-get install -y --no-install-recommends ca-certificates curl unzip \
  && rm -rf /var/lib/apt/lists/* \
  && cd /tmp \
+ && deno=deno-x86_64-unknown-linux-gnu.zip \
+ && dbase=https://github.com/denoland/deno/releases/download/v${DENO_VERSION} \
+ && curl -fsSLO "$dbase/$deno" && curl -fsSLO "$dbase/$deno.sha256sum" \
+ && sha256sum -c "$deno.sha256sum" \
+ && unzip -q "$deno" -d /usr/local/bin && chmod 755 /usr/local/bin/deno \
+ && rm "$deno" "$deno.sha256sum" \
  && base=https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION} \
  && curl -fsSLO "$base/yt-dlp_linux" && curl -fsSLO "$base/SHA2-256SUMS" \
  && grep ' yt-dlp_linux$' SHA2-256SUMS | sha256sum -c - \
