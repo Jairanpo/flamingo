@@ -47,12 +47,7 @@ func New(cfg *config.Server, pool *pgxpool.Pool, mig *db.Migrator, log *slog.Log
 	yt := ytdlp.Runner{Path: cfg.Ytdlp.Path, ExtraArgs: cfg.Ytdlp.ExtraArgs, Cookies: cfg.Ytdlp.CookiesFile,
 		CaptionLangs: cfg.Ytdlp.CaptionLangs}
 	cat := &catalog.Catalog{Pool: pool, YT: yt}
-	relay := &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
-		ResponseHeaderTimeout: 30 * time.Second,
-		IdleConnTimeout:       90 * time.Second,
-		MaxIdleConnsPerHost:   8,
-	}
+	relay := newRelayTransport()
 	return &Server{
 		cfg: cfg, pool: pool, mig: mig, log: log,
 		auth:     &auth.Store{Pool: pool, SessionTTL: cfg.Auth.SessionTTL},
